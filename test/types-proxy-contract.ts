@@ -68,3 +68,16 @@ frozen.a.push({ b: 3 });
 void sameDraft;
 void draftTitle;
 void foundPost;
+
+type Payment = {type:'card'; last4:string} | {type:'wire'; iban:string};
+type Card = Extract<Payment,{type:'card'}>;
+declare const ledger: SolidStoreProxy<{items:readonly Payment[]; slots:readonly [string,number]}>;
+const isCard = (p:Payment):p is Card => p.type === 'card';
+const cards: Card[] = ledger.items.filter(isCard);
+const maybeCard: Card|undefined = ledger.items.find(isCard);
+const label: string = ledger.slots[0]();
+const count: number = ledger.slots[1]();
+// @ts-expect-error a tuple label is not a number
+const badSlot: number = ledger.slots[0]();
+// @ts-expect-error reading a readonly array must not expose a mutable array
+ledger.items().push({type:'wire',iban:'x'});

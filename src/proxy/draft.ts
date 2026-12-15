@@ -3,13 +3,11 @@
 // store's own write path (the store proxy's set/delete traps, `arrayOp`), so wakes and devtools events
 // are exactly those of `store.a.b = v`. Each proxy reads its path's CURRENT value on every access.
 
-import { cloneJsonData } from '@adsq/jsnq/data-engine';
-import { GenerationalCache } from '@adsq/jsnq/data-engine';
+import { cloneJsonData, GenerationalCache } from '@adsq/jsnq/data-engine';
+import { isMutationMethod, RETURNS_SELF } from '../array/array-ops';
 import { isBranch } from '../internal/util';
 import type { ProxyContext } from './types';
 
-const MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin']);
-const RETURNS_SELF = new Set(['sort', 'reverse', 'fill', 'copyWithin']);
 const HAS_OWN = Object.prototype.hasOwnProperty;
 
 interface View { readonly proxy: object; readonly array: boolean }
@@ -71,7 +69,7 @@ class DraftHandler implements ProxyHandler<object> {
   get(target: object, key: string | symbol): unknown {
     const cur = this.cur(target);
     if (typeof key === 'symbol') return Reflect.get(cur, key);
-    if (Array.isArray(cur) && MUTATORS.has(key)) return this.mutate(key);
+    if (Array.isArray(cur) && isMutationMethod(key)) return this.mutate(key);
     const value = (cur as Record<string, unknown>)[key];
     // Inherited members (Array.prototype.find, ...) are returned as is and run over this proxy.
     return HAS_OWN.call(cur, key) ? viewOf(this.ctx, childPath(this.path, key), value) : value;

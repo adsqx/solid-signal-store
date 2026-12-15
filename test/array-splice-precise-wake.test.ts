@@ -225,3 +225,17 @@ await testDefaultCorrectness();
 await testPreciseStartZero();
 
 console.log('All solid splice precise-wake tests passed.');
+
+// Native splice truncates toward zero. Previously index 1 stayed stale on 1.7.
+for (const start of [1.7, -1.7, NaN, 0.9]) {
+  const values = [0,1,2,3];
+  const api = createSolidStore({ values }, 'splice_fraction', {preciseMutationWake:true});
+  const seen: number[][] = [];
+  const sub = api.select(s => values.map((_,i) => s.values[i]())).subscribe(row => seen.push(row));
+  api.store.values.splice(start,1,7);
+  const expected = values.slice();
+  expected.splice(start,1,7);
+  assert(JSON.stringify(seen.at(-1)) === JSON.stringify(expected), 'splice wake must match native start '+start);
+  sub.dispose();
+  api.destroy();
+}

@@ -1,7 +1,7 @@
 // store-jsnq.ts — JSNQ-backed store operations (mutate / pipe / $query / live query) and the multi-path
 // commits they end in (root replace, precise leaf wake), written as functions over a small host
 // interface so the SolidStore class only wires them up.
-import { batch, createMemo } from 'solid-js';
+import { batch, createMemo, createRoot, getOwner, onCleanup, type Accessor } from 'solid-js';
 import { createJsonPathPlan, writeJsonPathValue, type JsonMutationResult } from '@adsq/jsnq/data-engine';
 import { deleteResult, isBranch, setResult, touchResult } from '../internal/util';
 import type { SolidBridgeHost, SolidJsnqBridge } from '../jsnq/solid-pipeline-bridge';
@@ -135,21 +135,57 @@ function trackBranch(root: unknown, path: string): void {
 
 /** Reactive query: recomputes when the branch changes; callable, subscribable, disposable. */
 export function createLiveQuery<R>(host: JsnqHost, p: string, ops: readonly unknown[], mode: QueryMode): SolidLiveQuery<R> {
-  const addBranch = () => host.reactivity?.addBranchSub(p);
-  const removeBranch = () => host.reactivity?.removeBranchSub(p);
-  addBranch(); // creation ref: keeps the accessor reactive until the query is disposed
-  const releaseCreation = once(removeBranch);
-  const acc = createMemo(() => {
+  // The producer and independently mounted subscribers share one memo.
+  // A component's unmount must not freeze a different subscriber's results.
+  const compute = () => {
     trackBranch(host.store, p);
     return runQuery(host, p, ops, mode) as R;
-  });
-  const live = (() => acc()) as SolidLiveQuery<R>;
-  live.subscribe = (cb: (value: R) => void, options?: ProjectionObservableOptions<R>) => {
-    addBranch(); // subscription ref; closing releases it and the creation ref, so an inline `$liveQuery(...).subscribe()` cleans up fully
-    return subscription(createProjectionObservable(acc, options).subscribe(cb), () => {
-      removeBranch();
-      releaseCreation();
+  };
+  let memo: Accessor<R> | undefined;
+  let disposeMemo: (() => void) | undefined;
+  let refs = 0;
+  const retain = () => {
+    if (!refs) {
+      host.reactivity?.addBranchSub(p);
+      try {
+        memo = createRoot(dispose => {
+          disposeMemo = dispose;
+          return createMemo(compute);
+        });
+      } catch (error) {
+        disposeMemo?.();
+        host.reactivity?.removeBranchSub(p);
+        throw error;
+      }
+    }
+    refs++;
+    return once(() => {
+      if (--refs) return;
+      disposeMemo?.();
+      memo = disposeMemo = undefined;
+      host.reactivity?.removeBranchSub(p);
     });
+  };
+  const releaseCreation = retain();
+  if (getOwner()) onCleanup(releaseCreation);
+  let readDirectly = false;
+  const live = (() => {
+    readDirectly = true;
+    return (memo ?? compute)();
+  }) as SolidLiveQuery<R>;
+  live.subscribe = (cb: (value: R) => void, options?: ProjectionObservableOptions<R>) => {
+    const release = retain();
+    const close = () => {
+      release();
+      // Keep direct readers alive, but support inline $liveQuery(...).subscribe().
+      if (!readDirectly) releaseCreation();
+    };
+    try {
+      return subscription(createProjectionObservable(memo!, options).subscribe(cb), close);
+    } catch (error) {
+      close();
+      throw error;
+    }
   };
   live.dispose = releaseCreation;
   return live;

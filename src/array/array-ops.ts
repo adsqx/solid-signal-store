@@ -17,7 +17,8 @@ export const ARRAY_EXTRA_QUERY_METHODS = new Set([
   'values', 'with',
 ]);
 export const ARRAY_EXTRA_MUTATION_METHODS = new Set(['copyWithin', 'fill']);
-const isMutationMethod = (method: string): boolean =>
+export const RETURNS_SELF = new Set(['sort', 'reverse', 'fill', 'copyWithin']);
+export const isMutationMethod = (method: string): boolean =>
   ARRAY_MUTATION_METHODS.has(method) || ARRAY_EXTRA_MUTATION_METHODS.has(method);
 
 export const ARRAY_METHODS = new Set([
@@ -114,7 +115,8 @@ const FAST_OPS = new Map<string, FastOp>([
   // shift/unshift/reverse/sort touch index 0 (no prefix to skip) and keep the branch path.
   ['splice', (host, path, cur, args) => {
     if (!host.preciseSplice || host.wakeParents) return NOT_HANDLED;
-    const rawStart = Number(args[0] ?? 0);
+    // Normalize exactly as splice: a fractional start must not skip the first changed signal.
+    const rawStart = Math.trunc(Number(args[0])) || 0;
     const start = rawStart < 0 ? Math.max(cur.length + rawStart, 0) : Math.min(rawStart, cur.length);
     if (start <= 0) return NOT_HANDLED; // no untouched prefix to skip
     const next = [...cur];
@@ -141,7 +143,7 @@ export function arrayOp(host: ArrayOpHost, path: string, method: string, rawArgs
 
   const arr = [...cur];
   const result = applyArrayMutation(arr, method, args);
-  if (result !== undefined || isMutationMethod(method)) host.batch(() => host.commit(path, arr));
+  host.batch(() => host.commit(path, arr));
   return result;
 }
 

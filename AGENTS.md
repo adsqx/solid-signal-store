@@ -36,7 +36,7 @@ Consumers of the published package can install it as a skill; see the README sec
 
 ## Working rules
 
-- **`dist/` is generated and git-ignored.** Never edit it and never commit it. `prepack`
+- **`dist/` is generated and git-ignored.** Never edit it and never commit it. `prepare`
   builds it for npm.
 - **Do not reach into `@adsq/jsnq` internals.** Use its documented entries only.
 - **Keep the demo in sync.** `examples/browser-demo` is not decoration — the browser tests

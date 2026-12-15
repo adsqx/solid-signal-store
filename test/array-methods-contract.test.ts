@@ -23,3 +23,12 @@ assert(store.list.pop() === 4, 'proxy array pop should return removed item');
 assert(JSON.stringify(api.readStore('list')) === JSON.stringify([1, 2, 3]), 'proxy array pop should commit');
 
 console.log('All solid array method contract tests passed.');
+
+const lengths:number[]=[];
+const sub=api.select(s=>s.list.length).subscribe(n=>lengths.push(n));
+const receiver=api.store.list.sort().reverse().fill(7,1).copyWithin(1,0);
+assert(receiver===api.store.list,'chainable methods must keep the reactive proxy');
+receiver.push(10);
+assert(lengths.join(',')==='3,4','chained push must notify subscribers');
+sub.dispose();
+api.destroy();

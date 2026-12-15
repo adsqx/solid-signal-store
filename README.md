@@ -228,7 +228,9 @@ createRoot((dispose) => {
 `api.select(project, options?)` returns `{ subscribe, value }`: `subscribe(cb)` calls `cb`
 immediately and again whenever the projected value changes (compared with `Object.is`
 unless you pass `equals`), and returns `{ unsubscribe, dispose }`. Options are
-`equals`, `immediate` (default `true`) and `onError`.
+`equals`, `immediate` (default `true`) and `onError`. Each subscriber tracks the
+projection in its own effect, so it remains live until you unsubscribe, even
+if the Solid owner that created the observable is disposed.
 
 <!-- check: prelude -->
 ```ts
