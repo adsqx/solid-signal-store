@@ -152,7 +152,7 @@ export class SolidStore<T extends object = Record<string, unknown>> {
   array(path: string, ...args: any[]): any { return createArrayChain(path || (args[0] ?? ''), this.#host); }
 
   select<TOut>(project: (state: SolidStoreProxy<T>) => TOut, options?: ProjectionObservableOptions<TOut>) {
-    return createProjectionObservable(this.computedOf(project), options);
+    return createProjectionObservable(() => project(this.store), options);
   }
   computedOf<TOut>(project: (state: SolidStoreProxy<T>) => TOut): Accessor<TOut> {
     return createMemo(() => project(this.store));

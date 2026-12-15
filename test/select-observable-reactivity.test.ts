@@ -78,3 +78,20 @@ assert(scenario.values.length === beforeUnsubscribe, 'select: unsubscribe stops 
 
 scenario.dispose();
 console.log('All solid select observable reactivity tests passed.');
+
+// A projection created by one owner may be consumed by an independently
+// mounted listener. Disposing the producer must not freeze the subscribed read.
+const shared = createSolidStore({value: 1}, 'shared_projection_owner');
+const original = createRoot(dispose => ({dispose, projection: shared.select(s => s.value())}));
+const independentValues: number[] = [];
+const independent = original.projection.subscribe(value => independentValues.push(value));
+original.dispose();
+shared.draft.value = 2;
+await flush();
+assert(independentValues.join(',') === '1,2', 'select: independent subscription outlives the projection creator');
+assert(original.projection.value === 2, 'select: current value getter after producer owner disposal');
+independent.unsubscribe();
+shared.draft.value = 3;
+await flush();
+assert(independentValues.join(',') === '1,2', 'select: independent listener stops after its own cleanup');
+shared.destroy();
