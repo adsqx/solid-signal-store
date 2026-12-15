@@ -58,7 +58,8 @@ export type StoreLeaf<T> = (() => T) & {
   $array(): unknown;
 };
 
-export type StoreArray<T> = StoreLeaf<T[]> & {
+type ArrayGuard<T,S extends T> = (item:T,index:number,array:T[]) => item is S;
+type ArrayMethods<T> = {
   readonly length: number;
   [index: number]: SolidStoreProxy<T>;
   push(...items: T[]): number;
@@ -68,8 +69,12 @@ export type StoreArray<T> = StoreLeaf<T[]> & {
   splice(start: number, deleteCount?: number, ...items: T[]): T[];
   sort(compareFn?: (a: T, b: T) => number): SolidStoreProxy<T[]>;
   reverse(): SolidStoreProxy<T[]>;
+  fill(value:T, start?:number, end?:number): SolidStoreProxy<T[]>;
+  copyWithin(target:number, start:number, end?:number): SolidStoreProxy<T[]>;
+  find<S extends T>(predicate:ArrayGuard<T,S>): S | undefined;
   find(predicate: (item: T, index: number, array: T[]) => boolean): T | undefined;
   findIndex(predicate: (item: T, index: number, array: T[]) => boolean): number;
+  filter<S extends T>(predicate:ArrayGuard<T,S>): S[];
   filter(predicate: (item: T, index: number, array: T[]) => boolean): T[];
   map<R>(callback: (item: T, index: number, array: T[]) => R): R[];
   some(predicate: (item: T, index: number, array: T[]) => boolean): boolean;
@@ -81,11 +86,16 @@ export type StoreArray<T> = StoreLeaf<T[]> & {
   array(): unknown;
 };
 
+export type StoreArray<T> = StoreLeaf<T[]> & ArrayMethods<T>;
+type ArrayProxy<A extends readonly unknown[]> = StoreLeaf<A> & ArrayMethods<A[number]> & {
+  readonly [K in keyof A & `${number}`]: SolidStoreProxy<A[K]>;
+};
+
 export type SolidStoreProxy<T> =
   T extends StorePrimitive
     ? StoreLeaf<T>
-    : T extends Array<infer U>
-      ? StoreArray<U>
+    : T extends readonly unknown[]
+      ? ArrayProxy<T>
       : StoreLeaf<T> & {
           [K in keyof T]: SolidStoreProxy<T[K]>;
         };

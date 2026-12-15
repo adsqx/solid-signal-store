@@ -33,3 +33,11 @@ assert(dynamic.key299 === retained[299], 'hot child proxy identity remains stabl
 dynamicApi.destroy();
 
 console.log('Solid store lifecycle contract passed.');
+
+const kept=createSolidStore({value:1},'failed_replace');
+let failed=false;
+try {
+  createSolidStore({get value(){throw Error('cannot initialize');}},'failed_replace');
+} catch { failed=true; }
+assert(failed && useSolidStore('failed_replace')===kept,'failed replacement preserves the previous live store');
+kept.destroy();

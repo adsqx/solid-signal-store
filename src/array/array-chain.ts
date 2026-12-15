@@ -49,7 +49,7 @@ export class ArrayChain<T = unknown> {
 
   update(i: number, val: T): this {
     return this.run(a => {
-      if (i < 0 || i >= a.length) throw new Error(`Index ${i} out of bounds for ${this.p}`);
+      if (!Number.isInteger(i) || i >= a.length) throw new Error(`Index ${i} out of bounds for ${this.p}`);
       a[i] = val;
     });
   }
@@ -62,7 +62,7 @@ export class ArrayChain<T = unknown> {
     return this.run(a => { for (let i = a.length - 1; i >= 0; i--) if (f(a[i]!, i, a)) a.splice(i, 1); });
   }
   deleteByIndex(i: number): this {
-    return this.run(a => { if (i >= 0 && i < a.length) a.splice(i, 1); });
+    return this.run(a => { if (Number.isInteger(i) && i >= 0 && i < a.length) a.splice(i, 1); });
   }
 
   // Queries (immediate)

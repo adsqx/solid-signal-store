@@ -1,4 +1,4 @@
-import { createEffect, createRoot } from 'solid-js';
+import { createEffect, createRoot, untrack } from 'solid-js';
 import type { StoreSubscription } from './types';
 
 const INITIAL = Symbol('initial');
@@ -32,11 +32,19 @@ export function createProjectionObservable<T>(
         const skip = !immediate && !initialized;
         initialized = true;
         if (skip) return;
-        try { cb(value); } catch (error) { reportError(error); }
+        cb(value);
       };
 
       const dispose = createRoot((dispose) => {
-        createEffect(() => emit(accessor()));
+        createEffect(() => {
+          try {
+            const value = accessor();
+            // Selector dependencies belong to the projection, not its observers.
+            untrack(() => emit(value));
+          } catch (error) {
+            untrack(() => reportError(error));
+          }
+        });
         return dispose;
       });
 
@@ -62,8 +70,7 @@ export function once(fn: () => void): () => void {
  */
 export function subscription(sub: { unsubscribe(): void }, onClose?: () => void): StoreSubscription {
   const close = once(() => {
-    sub.unsubscribe();
-    onClose?.();
+    try { sub.unsubscribe(); } finally { onClose?.(); }
   });
   return { unsubscribe: close, dispose: close };
 }

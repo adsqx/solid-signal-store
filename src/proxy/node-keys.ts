@@ -2,7 +2,7 @@
 // child-cache miss: value accessors, `$subscribe`, store dispatch (mutate/pipe/select/...), array
 // methods and, on the root, the store-level operations.
 
-import { ARRAY_EXTRA_MUTATION_METHODS, ARRAY_EXTRA_QUERY_METHODS, ARRAY_METHODS } from '../array/array-ops';
+import { ARRAY_EXTRA_MUTATION_METHODS, ARRAY_EXTRA_QUERY_METHODS, ARRAY_METHODS, RETURNS_SELF } from '../array/array-ops';
 import { createProjectionObservable, subscription, type ProjectionObservableOptions } from '../core/rx-interop';
 import { isBranch } from '../internal/util';
 import { draftView } from './draft';
@@ -66,7 +66,10 @@ const buildArrayMethod: MethodBuilder = (node, method) => {
   const { mutator, surface } = node.ctx;
   return (...args) => {
     mutator.emitDevAction({ type: 'ARRAY_DISPATCH', payload: { path, method, args } });
-    return surface.arrayOp?.call(mutator, path, method, args, read());
+    const result = surface.arrayOp?.call(mutator, path, method, args, read());
+    // Native chainable methods return their receiver. Returning the raw array
+    // here lets a subsequent push bypass the signal graph.
+    return RETURNS_SELF.has(method) && Array.isArray(result) ? node.ctx.factory(path) : result;
   };
 };
 

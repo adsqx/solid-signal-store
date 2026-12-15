@@ -87,6 +87,8 @@ export class SolidStore<T extends object = Record<string, unknown>> {
       setValueOnly: (path, value) => writeJsonPathValue(self.data, path, value),
     };
 
+    // Replace only after cloning and proxy initialization have succeeded.
+    destroyRegistered(name);
     registerStore(name, this);
   }
 
@@ -216,6 +218,5 @@ export function createSolidStore<T extends object>(
   name = 'default',
   options?: SolidStoreOptions
 ): SolidStore<T> {
-  destroyRegistered(name);
   return new SolidStore<T>(initial, name, options);
 }

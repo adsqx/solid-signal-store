@@ -186,3 +186,20 @@ testDollarAliases();
 await testLiveQueryDispose();
 
 console.log('All solid liveQuery / $query / $subscribe / $-alias tests passed.');
+
+const shared=createSolidStore(seed(),'live_query_owner');
+const owner=createRoot(dispose=>({dispose,query:shared.store.users.$liveQuery(where('active','===',true))}));
+const counts:number[]=[];
+const a=owner.query.subscribe(rows=>counts.push(rows.length));
+const b=owner.query.subscribe(rows=>counts.push(rows.length));
+owner.dispose();
+shared.draft.users[1].active=true;
+a.dispose();a.dispose();
+shared.draft.users[0].active=false;
+b.dispose();
+shared.draft.users[2].active=false;
+assert(counts.join(',')==='2,2,3,3,2','unmount, overlapping subscriptions and idempotent cleanup');
+const later=owner.query.subscribe(rows=>counts.push(rows.length));
+assert(counts.at(-1)===1,'a new subscriber recomputes from current state');
+later.dispose();
+shared.destroy();
