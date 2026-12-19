@@ -124,6 +124,13 @@ export interface SolidStoreOptions {
    */
   wakeParentsOnChange?: boolean;
 
+  /**
+   * Opt in to generational copy-on-write. Previously returned JSON branches remain unchanged after
+   * writes through this store. Treat returned data as read-only. Ancestors are refreshed when their
+   * reference changes; the default in-place mode and its wake modes remain unchanged.
+   */
+  mutationMode?: 'in-place' | 'copy-on-write';
+
   jsnqBridge?: SolidJsnqBridge;
 
   /**

@@ -15,7 +15,7 @@ import {
 } from '@adsq/jsnq/data-engine';
 import { createSolidProxy } from '../proxy/solid-proxy';
 import { WAKE_MODE_BRANCH, isWakeMode, type SolidProxyOptions, type SolidWakeMode, type StoreMutator } from '../proxy/types';
-import { arrayOp, queryArray, type ArrayOpHost } from '../array/array-ops';
+import { arrayOp, isMutationMethod, queryArray, type ArrayOpHost } from '../array/array-ops';
 import { createArrayChain } from '../array/array-chain';
 import { deleteResult, ownValue } from '../internal/util';
 import {
@@ -25,6 +25,7 @@ import {
   type SolidDevtoolsAdapter,
   type StoreDevToolsAction,
 } from './dev-service';
+import { OwnedSolidState } from './owned-state';
 import type { Draft, SolidLiveQuery, SolidStoreOptions, SolidStoreProxy, SolidStoreReactivity } from './types';
 import { destroyRegistered, registerStore, unregisterStore } from './registry';
 import { createProjectionObservable, type ProjectionObservableOptions } from './rx-interop';
@@ -32,7 +33,8 @@ import { commitRoot, createLiveQuery, mutate, pipe, runQuery, type JsnqHost } fr
 
 export class SolidStore<T extends object = Record<string, unknown>> {
   readonly store: SolidStoreProxy<T>; // the callable proxied reactive root (full surface via traps)
-  private readonly data: T;
+  private data: T;
+  private readonly owned?: OwnedSolidState<T>;
   private name: string;
   readonly #registryName: string; // the name it was registered under, even after enableDevTools renames it
   private devActive = false;
@@ -60,7 +62,8 @@ export class SolidStore<T extends object = Record<string, unknown>> {
     this.opts = opts;
     this.devService = opts.devtools;
     this.data = cloneJsonData(initial ?? ({} as T));
-    this._wakeParentsOnChange = opts.wakeParentsOnChange ?? false;
+    if (opts.mutationMode === 'copy-on-write') this.owned = new OwnedSolidState(this.data);
+    this._wakeParentsOnChange = !!this.owned || (opts.wakeParentsOnChange ?? false);
 
     const pOpts: SolidProxyOptions = {
       strictInvalidPath: opts.strict?.invalidPath,
@@ -80,11 +83,15 @@ export class SolidStore<T extends object = Record<string, unknown>> {
       read: (path) => self.read(path),
       batch,
       emitDevAction: (action) => self.emitDevAction(action),
-      data: this.data,
+      get data() { return self.data; },
+      ...(this.owned ? {
+        replaceRoot: (value: unknown) => this.setValueOnly('', value),
+        ownArray: (array: unknown[]) => this.owned!.ownArray(array),
+      } : {}),
       wake: (results) => self.reactivity?.wakeMutations(results),
       commit: (path, value) => self.#assign(path, value),
       commitBranch: (path, value) => self.#commit(path, value),
-      setValueOnly: (path, value) => writeJsonPathValue(self.data, path, value),
+      setValueOnly: (path, value) => this.setValueOnly(path, value),
     };
 
     // Replace only after cloning and proxy initialization have succeeded.
@@ -94,8 +101,13 @@ export class SolidStore<T extends object = Record<string, unknown>> {
 
   // Raw-data write + signal wake + devtools emit (what the proxy set trap does). Ignores the root path.
   #assign(p: string, v: unknown): void {
-    if (!p) return;
-    this.reactivity?.wakeMutation(writeJsonPath(this.data, p, v));
+    if (!p) {
+      // Only a root-array method uses the array commit host without a path.
+      if (this.owned && Array.isArray(this.data) && Array.isArray(v)) this.#commit('', v);
+      return;
+    }
+    if (this.owned) batch(() => this.reactivity?.wakeMutation(this.write(p, v)));
+    else this.reactivity?.wakeMutation(writeJsonPath(this.data, p, v));
     this.emitDevAction({ type: 'SET_VALUE', payload: { path: p, value: v } });
   }
 
@@ -104,14 +116,39 @@ export class SolidStore<T extends object = Record<string, unknown>> {
     else commitRoot(this.#host, v);
   }
 
+  private setValueOnly(path: string, value: unknown): void {
+    if (!this.owned) {
+      writeJsonPathValue(this.data, path, value);
+      return;
+    }
+    this.owned.setValueOnly(path, value);
+    this.data = this.owned.data;
+  }
+
   // StoreMutator contract (wired to the proxy) + the public surface the proxy traps call.
-  read(path: string): unknown { return readJsonPath(this.data, path ?? ''); }
-  write(path: string, value: unknown): JsonMutationResult { return writeJsonPath(this.data, path ?? '', value); }
+  peek(path: string): unknown { return readJsonPath(this.data, path ?? ''); }
+  observe(value: unknown): void { this.owned?.observe(value); }
+  get ownsSnapshots(): boolean { return this.owned !== undefined; }
+  read(path: string): unknown {
+    const value = readJsonPath(this.data, path ?? '');
+    this.owned?.observe(value);
+    return value;
+  }
+  write(path: string, value: unknown): JsonMutationResult {
+    if (!this.owned) return writeJsonPath(this.data, path ?? '', value);
+    const result = this.owned.write(path ?? '', value);
+    this.data = this.owned.data;
+    return result;
+  }
   batch<T>(fn: () => T): T { return batch(fn); }
   delete(path: string): JsonMutationResult {
-    return path ? deleteJsonPath(this.data, path) : deleteResult('', this.data, true, true);
+    if (!path) return deleteResult('', this.data, true, true);
+    if (!this.owned) return deleteJsonPath(this.data, path);
+    const result = this.owned.delete(path);
+    this.data = this.owned.data;
+    return result;
   }
-  prefetch(pathPrefix: string): void { this.read(pathPrefix); }
+  prefetch(pathPrefix: string): void { this.peek(pathPrefix); }
   emitDevAction(action: StoreDevToolsAction): void {
     if (this.devActive) publishDev(this.devService, this.name, action);
   }
@@ -122,20 +159,28 @@ export class SolidStore<T extends object = Record<string, unknown>> {
   setValue(path: string, value: unknown): void { this.#assign(path ?? '', ownValue(value)); }
   deleteValue(path: string): void {
     if (!path) return;
-    this.reactivity?.wakeMutation(this.delete(path));
+    if (this.owned) batch(() => this.reactivity?.wakeMutation(this.delete(path)));
+    else this.reactivity?.wakeMutation(this.delete(path));
     this.emitDevAction({ type: 'DELETE', payload: { path } });
   }
 
   // Array dispatch from the proxy (store.users.push etc.) and its query surface.
   arrayOp(path: string, method: string, args: unknown[] = [], current?: unknown): unknown {
-    return arrayOp(this.#host, path, method, args, current);
+    if (!this.owned) return arrayOp(this.#host, path, method, args, current);
+    const result = arrayOp(this.#host, path, method, args, isMutationMethod(method) ? this.peek(path) : current);
+    this.owned.observe(result);
+    return result;
   }
   query(path: string, val: unknown, method: string, ...args: unknown[]): unknown {
     return queryArray(this.read(path), val, method, args);
   }
 
   // jsnq: mutate / pipe / one-shot and reactive queries (same where(...) DSL)
-  mutate(path: string, ...ops: any[]): unknown { return mutate(this.#host, path ?? '', ops); }
+  mutate(path: string, ...ops: any[]): unknown {
+    const result = mutate(this.#host, path ?? '', ops);
+    this.observe(result);
+    return result;
+  }
   pipe(path: string, ...ops: any[]): any { return pipe(this.#host, path ?? '', ops); }
 
   /** One-shot snapshot query: matched values. */
@@ -195,7 +240,7 @@ export class SolidStore<T extends object = Record<string, unknown>> {
 
   returnStore(): SolidStoreProxy<T> { return this.store; }
 
-  get _internalData() { return this.data; }
+  get _internalData() { this.observe(this.data); return this.data; }
 
   /** Wake granularity: wakeUp('grained') dirties only the exact path (default), wakeUp('container') also its parents, wakeUp('a.b.c', 'leaf') wakes one branch. */
   setWakeMode(mode: SolidWakeMode): void { this.wakeUp(mode); }
@@ -206,7 +251,7 @@ export class SolidStore<T extends object = Record<string, unknown>> {
   wakeUp(path: string, mode?: SolidWakeMode): void;
   wakeUp(pathOrMode: string, mode?: SolidWakeMode): void {
     if (mode === undefined && isWakeMode(pathOrMode)) {
-      this._wakeParentsOnChange = WAKE_MODE_BRANCH[pathOrMode];
+      this._wakeParentsOnChange = !!this.owned || WAKE_MODE_BRANCH[pathOrMode];
       return;
     }
     this.reactivity?.wakeSignalPath(pathOrMode, mode ?? 'grained');

@@ -2,7 +2,7 @@
 // commits they end in (root replace, precise leaf wake), written as functions over a small host
 // interface so the SolidStore class only wires them up.
 import { batch, createMemo, createRoot, getOwner, onCleanup, type Accessor } from 'solid-js';
-import { createJsonPathPlan, writeJsonPathValue, type JsonMutationResult } from '@adsq/jsnq/data-engine';
+import { createJsonPathPlan, type JsonMutationResult } from '@adsq/jsnq/data-engine';
 import { deleteResult, isBranch, setResult, touchResult } from '../internal/util';
 import type { SolidBridgeHost, SolidJsnqBridge } from '../jsnq/solid-pipeline-bridge';
 import type { StoreDevToolsAction } from './dev-service';
@@ -14,6 +14,9 @@ export type QueryMode = 'all' | 'first';
 /** What the JSNQ operations and commits need from the store that owns them. */
 export interface JsnqHost {
   readonly data: object;
+  /** A snapshot store replaces its root rather than editing the old root reference. */
+  replaceRoot?(next: unknown): void;
+  setValueOnly(path: string, value: unknown): void;
   emitDevAction(action: StoreDevToolsAction): void;
   wake(results: JsonMutationResult[]): void;
   readonly opts: Pick<SolidStoreOptions, 'jsnqBridge' | 'bridgeErrorMode' | 'preciseMutationWake'>;
@@ -197,16 +200,17 @@ export function commitRoot(host: JsnqHost, next: unknown): void {
   const n = (next ?? {}) as Record<string, unknown>;
   const keys = new Set<string>([...Object.keys(curr), ...Object.keys(n)]);
   batch(() => {
+    host.replaceRoot?.(n);
     const mutations: JsonMutationResult[] = [];
     for (const k of keys) {
       const existed = Object.prototype.hasOwnProperty.call(curr, k);
       const previous = curr[k];
-      if (!(k in n)) {
-        if (existed) delete curr[k];
+      if (!Object.prototype.hasOwnProperty.call(n, k)) {
+        if (existed && !host.replaceRoot) delete curr[k];
         mutations.push(deleteResult(k, previous, existed, false));
         host.emitDevAction({ type: 'DELETE', payload: { path: k } });
       } else {
-        curr[k] = n[k];
+        if (!host.replaceRoot) curr[k] = n[k];
         mutations.push(setResult(k, previous, n[k], existed));
         host.emitDevAction({ type: 'SET_VALUE', payload: { path: k, value: n[k] } });
       }
@@ -218,7 +222,7 @@ export function commitRoot(host: JsnqHost, next: unknown): void {
 // Fine-grained mutate commit (opt-in): write the branch, then wake only the changed leaves and the branch
 // signal itself, not the whole subtree. Branch subscribers ($liveQuery) still wake via the ancestor walk.
 function commitPrecise(host: JsnqHost, p: string, v: unknown, relPaths: readonly string[]): void {
-  writeJsonPathValue(host.data, p, v); // data only: no branch-wide wake
+  host.setValueOnly(p, v); // data only: no branch-wide wake
   const results = relPaths.map((rel) => touchResult(`${p}.${rel}`));
   results.push(touchResult(p)); // whole-array consumers, without a descendant sweep
   host.wake(results);

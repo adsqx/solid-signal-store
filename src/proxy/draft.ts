@@ -16,11 +16,18 @@ const CACHES = new WeakMap<ProxyContext, GenerationalCache<View>>(); // per stor
 
 const childPath = (parent: string, key: string): string => (parent ? `${parent}.${key}` : key);
 
+// A draft exposes path-bound proxies, not copies of raw branches. Its internal
+// shape checks must not seal a copy-on-write generation.
+function peek(ctx: ProxyContext, path: string): unknown {
+  const { mutator } = ctx;
+  return mutator.peek ? mutator.peek(path) : mutator.read(path);
+}
+
 /** Draft proxies (also nested inside plain values) become detached copies of their current value. */
 function unwrap(value: unknown): unknown {
   if (!isBranch(value)) return value;
   const view = VIEWS.get(value);
-  if (view) return cloneJsonData(view.ctx.mutator.read(view.path));
+  if (view) return cloneJsonData(peek(view.ctx, view.path));
   let out = value as Record<string, unknown>;
   for (const key of Object.keys(value)) {
     const inner = (value as Record<string, unknown>)[key];
@@ -45,14 +52,14 @@ function viewOf(ctx: ProxyContext, path: string, value: unknown): unknown {
 }
 
 /** The draft view rooted at `path` (a primitive value is returned as is). */
-export const draftView = (ctx: ProxyContext, path: string): unknown => viewOf(ctx, path, ctx.mutator.read(path));
+export const draftView = (ctx: ProxyContext, path: string): unknown => viewOf(ctx, path, peek(ctx, path));
 
 class DraftHandler implements ProxyHandler<object> {
   constructor(private readonly ctx: ProxyContext, private readonly path: string) {}
 
   // The current value at this path; a proxy whose path changed kind (object <-> array) views as empty.
   private cur(target: object): object {
-    const value = this.ctx.mutator.read(this.path);
+    const value = peek(this.ctx, this.path);
     return isBranch(value) && Array.isArray(value) === Array.isArray(target) ? value : target;
   }
 
