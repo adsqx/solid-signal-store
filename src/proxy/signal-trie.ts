@@ -42,7 +42,7 @@ export class SignalTrie {
   }
 
   private collectFrom(prefix: string, out: string[], seen?: Set<string>, minIndex?: number): string[] {
-    const node = prefix ? this.walk(prefix, false) : undefined;
+    const node = prefix ? this.walk(prefix, false) : minIndex === undefined ? undefined : this.root;
     if (node?.children) this.collect(node, prefix, out, seen, minIndex);
     return out;
   }
@@ -79,7 +79,7 @@ export class SignalTrie {
         const idx = Number(seg);
         if (Number.isInteger(idx) && idx < minIndex) continue;
       }
-      const childPath = `${prefix}.${seg}`;
+      const childPath = prefix ? `${prefix}.${seg}` : seg;
       if (child.present && !seen?.has(childPath)) {
         seen?.add(childPath);
         out.push(childPath);
