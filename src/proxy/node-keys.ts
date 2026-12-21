@@ -94,11 +94,23 @@ const arrayOnly: KeyResolver = (node, key) =>
 
 const accessor: KeyResolver = (node) => node.read;
 
+const hasOwn = Object.prototype.hasOwnProperty;
+// A bare name (`sort`, `filter`, `length`, `query`, ...) is an operation unless the node currently
+// holds a plain object that owns such a key: then it is that data, as the types say. Arrays, missing
+// values and objects without the key keep the operation. The check is an untracked raw read.
+const dataFirst = (keys: KeyTable): KeyTable => Object.fromEntries(Object.entries(keys).map(([name, resolve]) => [
+  name,
+  name.startsWith('$') ? resolve : (node: ProxyNode, key: string) => {
+    const value = node.ctx.mutator.read(node.path);
+    return isBranch(value) && !Array.isArray(value) && hasOwn.call(value, key) ? NOT_RESERVED : resolve!(node, key);
+  },
+]));
+
 // Built in precedence order: array methods first so the value accessors below win on 'length'.
 export const NODE_KEYS = table(
-  names(ARRAY_METHODS, cached(buildArrayMethod)),
+  dataFirst(names(ARRAY_METHODS, cached(buildArrayMethod))),
   names([...ARRAY_EXTRA_QUERY_METHODS, ...ARRAY_EXTRA_MUTATION_METHODS], arrayOnly),
-  names(Object.keys(DISPATCH_ALIAS), cached(buildDispatch)),
+  dataFirst(names(Object.keys(DISPATCH_ALIAS), cached(buildDispatch))),
   {
     $subscribe: cached(buildSubscribe),
     $draft: (node) => draftView(node.ctx, node.path), // untracked plain-JSON write view rooted here
@@ -107,14 +119,16 @@ export const NODE_KEYS = table(
     valueOf: accessor,
     toJSON: accessor,
     toString: (node: ProxyNode) => () => String(node.read()),
+  },
+  dataFirst({
     length: (node) => {
       const value = node.read();
       return Array.isArray(value) ? value.length : undefined;
     },
-  },
+  }),
 );
 
 export const ROOT_KEYS = table(
   NODE_KEYS,
-  names(['setValue', 'readStore', 'deleteValue', 'wakeUp', 'batch'], cached(buildRootDispatch)),
+  dataFirst(names(['setValue', 'readStore', 'deleteValue', 'wakeUp', 'batch'], cached(buildRootDispatch))),
 );

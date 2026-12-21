@@ -266,11 +266,11 @@ api.destroy(); // idempotent; clears caches, subscriptions, and the devtools ada
 
 ## Pitfalls that are easy to hit
 
-- Do not use a state key named like the API: `length`, `filter`, `map`, `find`, `push`,
-  `mutate`, `pipe`, `array`, `select`, `query`, `computedOf`, `toJSON`, `valueOf`, or one
-  that starts with `$`. Property access on those names reaches the API, not your data.
-- At the store root, `batch`, `wakeUp`, `setValue`, `readStore`, and `deleteValue` are also
-  reserved names.
+- Do not use a state key named `toJSON`, `valueOf`, `toString`, or one that starts with `$`:
+  property access on those names reaches the API, not your data.
+- A key named like an operation (`length`, `filter`, `sort`, `query`, `select`, ..., and at the
+  root `batch`, `setValue`, `readStore`, `deleteValue`, `wakeUp`) is data only while the object
+  owns it. Initialize such a key (`null` is enough); a missing one reads as the operation.
 - Under Node, SSR, or a test runner Solid resolves its server build, which does not re-run
   effects. Enable the `browser` export condition (`bun --conditions browser`, or
   `resolve.conditions`) when testing reactive behaviour.
