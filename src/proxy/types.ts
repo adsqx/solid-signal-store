@@ -25,6 +25,9 @@ export const isWakeMode = (value: unknown): value is SolidWakeMode =>
 
 export interface StoreMutator {
   read(path: string): unknown;
+  peek?(path: string): unknown;
+  observe?(value: unknown): void;
+  readonly ownsSnapshots?: boolean;
   write(path: string, value: unknown): JsonMutationResult;
   batch<T>(fn: () => T): T;
   delete(path: string): JsonMutationResult;

@@ -973,3 +973,16 @@ npx esbuild dist/index.js --bundle --minify --format=esm \
 ## License
 
 MIT
+
+
+### Opt-in branch snapshots
+
+`createSolidStore(initial, name, { mutationMode: 'copy-on-write' })` preserves prior JSON branch
+references across future store writes while sharing untouched branches. The default still mutates
+in place and preserves its existing wake modes. In copy-on-write mode, consumers of a changed
+ancestor also see the new reference; unrelated branches are not refreshed as a result.
+
+Use the callable proxy, `$draft`, or the store write methods for changes. Do not edit values handed
+out by the store directly. This setting does not deep-freeze input callbacks and is not rollback for
+a thrown batch. The implementation uses the same generation ownership rules as the Angular adapter,
+without replacing the Solid observed-path signal graph.

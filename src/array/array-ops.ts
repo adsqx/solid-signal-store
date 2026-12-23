@@ -1,5 +1,6 @@
 // Array method classification, the pure mutation table and the store-level dispatch
 // (SolidStore.arrayOp / SolidStore.query); the proxy's method routing reads the same sets.
+import { jsonSpliceStart } from '@adsq/jsnq/data-engine';
 import { isBranch, ownValue } from '../internal/util';
 import type { SolidStoreReactivity } from '../core/types';
 
@@ -73,6 +74,7 @@ export interface ArrayOpHost {
   batch<T>(fn: () => T): T;
   /** Data-only write, no wake. */
   setValueOnly(path: string, value: unknown): void;
+  ownArray?(array: unknown[]): unknown[];
   readonly reactivity: Pick<SolidStoreReactivity, 'wakeArrayTail' | 'wakeArraySplice'> | undefined;
   /** `preciseMutationWake` option: splice wakes only indices >= start. */
   readonly preciseSplice: boolean;
@@ -98,7 +100,9 @@ const FAST_OPS = new Map<string, FastOp>([
     // Native push() with no args returns length and changes nothing.
     if (args.length === 0) return cur.length;
     const start = cur.length;
-    const nextLength = args.length === 1 ? cur.push(args[0]) : cur.push(...args);
+    const array = host.ownArray?.(cur) ?? cur;
+    const nextLength = args.length === 1 ? array.push(args[0]) : array.push(...args);
+    if (host.ownArray) host.setValueOnly(path, array);
     host.batch(() => {
       for (let i = 0; i < args.length; i++) host.reactivity?.wakeArrayTail(path, start + i, isBranch(args[i]));
     });
@@ -107,7 +111,9 @@ const FAST_OPS = new Map<string, FastOp>([
   ['pop', (host, path, cur) => {
     if (cur.length === 0) return undefined;
     const last = cur.length - 1;
-    const popped = cur.pop();
+    const array = host.ownArray?.(cur) ?? cur;
+    const popped = array.pop();
+    if (host.ownArray) host.setValueOnly(path, array);
     host.batch(() => host.reactivity?.wakeArrayTail(path, last, isBranch(popped)));
     return popped;
   }],
@@ -116,8 +122,10 @@ const FAST_OPS = new Map<string, FastOp>([
   ['splice', (host, path, cur, args) => {
     if (!host.preciseSplice || host.wakeParents) return NOT_HANDLED;
     // Normalize exactly as splice: a fractional start must not skip the first changed signal.
-    const rawStart = Math.trunc(Number(args[0])) || 0;
-    const start = rawStart < 0 ? Math.max(cur.length + rawStart, 0) : Math.min(rawStart, cur.length);
+    const input = args[0];
+    // For object starts let the common native path do the conversion exactly once.
+    if (input != null && (typeof input === 'object' || typeof input === 'function')) return NOT_HANDLED;
+    const start = jsonSpliceStart(input, cur.length);
     if (start <= 0) return NOT_HANDLED; // no untouched prefix to skip
     const next = [...cur];
     const removed = applyArrayMutation(next, 'splice', args);

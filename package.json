@@ -1,6 +1,6 @@
 {
   "name": "@adsq/solid-signal-store",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Fine-grained SolidJS store built on a callable nested proxy: read with store.user.name(), write with plain assignment, and wake only the paths a component consumes. Optional JSNQ queries and devtools entries.",
   "repository": {
     "type": "git",
@@ -42,7 +42,7 @@
     "build": "node scripts/clean-dist.mjs && tsc && node scripts/fix-dist-esm-extensions.mjs",
     "typecheck": "tsc --noEmit",
     "prepare": "npm run build && npm run verify:exports",
-    "test": "bun run test:types && bun run test:array-methods && bun run test:proxy-delete && bun run test:wakeup-batch && bun run test:select-observable && bun run test:devtools-stream && bun run test:wait-for-store && bun run test:lifecycle && bun run test:nested-tree-batch && bun run test:nestable-cms && bun run test:store-component-flow && bun run test:store-board-wakeup && bun run test:deep-proxy-jsnq && bun run test:livequery && bun run test:bridge-contract && bun run test:array-splice-precise && bun run test:path-parity && bun run test:regressions",
+    "test": "bun run test:types && bun run test:array-methods && bun run test:proxy-delete && bun run test:wakeup-batch && bun run test:select-observable && bun run test:devtools-stream && bun run test:wait-for-store && bun run test:lifecycle && bun run test:nested-tree-batch && bun run test:nestable-cms && bun run test:store-component-flow && bun run test:store-board-wakeup && bun run test:deep-proxy-jsnq && bun run test:livequery && bun run test:bridge-contract && bun run test:array-splice-precise && bun run test:path-parity && bun run test:regressions && bun run test:copy-on-write",
     "verify": "bunx tsx verify.ts",
     "demo": "bunx tsx demo.ts",
     "bench:splice-precise": "bun --conditions browser test/splice-precise-bench.ts",
@@ -75,18 +75,20 @@
     "test:array-splice-precise": "bun --conditions browser test/array-splice-precise-wake.test.ts",
     "verify:exports": "node scripts/verify-exports.mjs",
     "test:path-parity": "bun --conditions browser test/path-core-jsnq-parity.test.ts",
+    "test:copy-on-write": "bun test --conditions=browser ./test/copy-on-write.test.ts",
     "test:regressions": "bun --conditions browser test/regressions.test.ts"
   },
   "peerDependencies": {
     "solid-js": ">=1.8.0 <2.0.0",
-    "@adsq/jsnq": "^0.2.0"
+    "@adsq/jsnq": "^0.2.1"
   },
+  "trustedDependencies": ["@adsq/jsnq"],
   "devDependencies": {
     "@playwright/test": "^1.60.0",
     "solid-js": "1.9.14",
     "tsx": "^4.0.0",
     "typescript": "^5.4.0",
-    "@adsq/jsnq": "^0.2.0"
+    "@adsq/jsnq": "git+https://github.com/adsqx/jsnq.git#45ab83de1b8fdb9d8f2fc75d1db2367f9fa70a38"
   },
   "keywords": [
     "solid",

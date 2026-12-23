@@ -2,7 +2,7 @@
 // child-cache miss: value accessors, `$subscribe`, store dispatch (mutate/pipe/select/...), array
 // methods and, on the root, the store-level operations.
 
-import { ARRAY_EXTRA_MUTATION_METHODS, ARRAY_EXTRA_QUERY_METHODS, ARRAY_METHODS, RETURNS_SELF } from '../array/array-ops';
+import { ARRAY_EXTRA_MUTATION_METHODS, ARRAY_EXTRA_QUERY_METHODS, ARRAY_METHODS, isMutationMethod, RETURNS_SELF } from '../array/array-ops';
 import { createProjectionObservable, subscription, type ProjectionObservableOptions } from '../core/rx-interop';
 import { isBranch } from '../internal/util';
 import { draftView } from './draft';
@@ -64,9 +64,10 @@ const buildRootDispatch: MethodBuilder = (node, method) => {
 const buildArrayMethod: MethodBuilder = (node, method) => {
   const { path, read } = node;
   const { mutator, surface } = node.ctx;
+  const value = mutator.ownsSnapshots && isMutationMethod(method) ? () => mutator.peek!(path) : read;
   return (...args) => {
     mutator.emitDevAction({ type: 'ARRAY_DISPATCH', payload: { path, method, args } });
-    const result = surface.arrayOp?.call(mutator, path, method, args, read());
+    const result = surface.arrayOp?.call(mutator, path, method, args, value());
     // Native chainable methods return their receiver. Returning the raw array
     // here lets a subsequent push bypass the signal graph.
     return RETURNS_SELF.has(method) && Array.isArray(result) ? node.ctx.factory(path) : result;
@@ -90,7 +91,7 @@ const buildSubscribe: MethodBuilder = ({ ctx: { engine }, path, read }) =>
 // The rest of Array.prototype: an array method only while the node holds an array (the check is an
 // untracked raw read), otherwise the key stays an ordinary data key.
 const arrayOnly: KeyResolver = (node, key) =>
-  Array.isArray(node.ctx.mutator.read(node.path)) ? node.method(key, buildArrayMethod) : NOT_RESERVED;
+  Array.isArray(node.ctx.mutator.ownsSnapshots ? node.ctx.mutator.peek!(node.path) : node.ctx.mutator.read(node.path)) ? node.method(key, buildArrayMethod) : NOT_RESERVED;
 
 const accessor: KeyResolver = (node) => node.read;
 

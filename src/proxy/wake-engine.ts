@@ -4,6 +4,7 @@ import { createSignal, type Accessor, type Setter } from 'solid-js';
 import type { JsonMutationResult } from '@adsq/jsnq/data-engine';
 import { enumerateAncestors, normalizePath } from '../internal/path';
 import { GenerationalCache } from '@adsq/jsnq/data-engine';
+import type { OwnedMutation } from '../core/owned-state';
 import { isBranch } from '../internal/util';
 import type { SolidProxyMetrics, SolidStoreReactivity } from '../core/types';
 import { SignalTrie } from './signal-trie';
@@ -45,16 +46,22 @@ export class WakeEngine implements SolidStoreReactivity {
   getSignal(path: string): SignalPair {
     let pair = this.signals.get(path);
     if (!pair) {
-      pair = createSignal(this.mutator.read(path), { equals: signalEquals });
+      const snapshots = this.mutator.ownsSnapshots;
+      const [read, write] = createSignal(this.peek(path), { equals: snapshots ? Object.is : signalEquals });
+      pair = snapshots ? [() => { const value = read(); this.mutator.observe?.(value); return value; }, write] : [read, write];
       this.signals.set(path, pair);
       this.index.add(path);
     }
     return pair;
   }
 
+  private peek(path: string): unknown {
+    return this.mutator.peek ? this.mutator.peek(path) : this.mutator.read(path);
+  }
+
   /** Re-reads `path` into its signal (when observed) and reports it to the test hook. */
   private updateSignal(path: string): void {
-    this.signals.get(path)?.[1](this.mutator.read(path));
+    this.signals.get(path)?.[1](this.peek(path));
     this.onSignalUpdate?.(path);
   }
 
@@ -96,19 +103,30 @@ export class WakeEngine implements SolidStoreReactivity {
 
   /** Allocation-light wake path for O(1) push/pop tail mutations. */
   wakeArrayTail(arrayPath: string, index: number, branchReplaced: boolean): void {
-    const indexPath = `${arrayPath}.${index}`;
+    const indexPath = arrayPath ? `${arrayPath}.${index}` : String(index);
     if (branchReplaced) this.updateAll(this.index.descendantsOf(indexPath));
     this.updateSignal(arrayPath);
     this.updateSignal(indexPath);
     if (this.wakesParents) {
       for (const path of this.parentTargets(indexPath)) if (path !== arrayPath) this.updateSignal(path);
     }
+    if (this.mutator.ownsSnapshots && arrayPath) this.updateSignal('');
     if (this.branchSubs.size > 0) this.wakeBranchSubscribers([arrayPath, indexPath]);
   }
 
   /** Wake for one mutation result (the hot path: a plain set/delete). */
-  wakeMutation(result: JsonMutationResult): void {
-    if (result.branchReplaced) this.updateAll(this.index.descendantsOf(result.path));
+  wakeMutation(result: OwnedMutation): void {
+    if (result.splice) {
+      const { path, start } = result.splice;
+      this.updateAll(this.index.descendantsFromArrayIndex(path, start));
+      this.updateSignal(path);
+      this.updateAll(this.parentTargets(path));
+      if (path) this.updateSignal('');
+      if (this.branchSubs.size > 0) this.wakeBranchSubscribers([path]);
+      return;
+    }
+    if (result.replacedAt !== undefined) this.updateAll(this.index.descendantsOf(result.replacedAt));
+    else if (result.branchReplaced) this.updateAll(this.index.descendantsOf(result.path));
     const { changed, inserted, deleted } = result;
     const count = changed.length + inserted.length + deleted.length;
     // One touched path (a set also lists a new key as inserted) needs no dedupe set.
@@ -118,6 +136,7 @@ export class WakeEngine implements SolidStoreReactivity {
       this.updateAll(touchedPaths(result, new Set()));
     }
     if (this.wakesParents) this.updateAll(result.parents);
+    if (this.mutator.ownsSnapshots) this.updateSignal('');
     if (this.branchSubs.size > 0) this.wakeBranchSubscribers([...changed, ...inserted, ...deleted, result.path]);
   }
 
@@ -135,6 +154,7 @@ export class WakeEngine implements SolidStoreReactivity {
     this.updateAll(this.index.descendantsOfAny(branchPaths));
     this.updateAll(exact);
     this.updateAll(parents);
+    if (this.mutator.ownsSnapshots) this.updateSignal('');
     if (this.branchSubs.size > 0) this.wakeBranchSubscribers(exact);
   }
 
