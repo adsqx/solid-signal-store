@@ -13,7 +13,10 @@ import { createArrayChain } from '../array/array-chain';
 import { ownValue } from '../internal/util';
 import {
   EMPTY_DEV_STREAM,
+  hasDevListeners,
   publishDev,
+  publishMetrics,
+  releaseDevtools,
   type DevStream,
   type SolidDevtoolsAdapter,
   type StoreDevToolsAction,
@@ -172,35 +175,40 @@ export class SolidStore<T extends object = Record<string, unknown>> {
 
   // Devtools + lifecycle (parity)
   enableDevTools(storeName?: string, _showVisualizer = true): void {
+    if (this.destroyed) return;
     this.devActive = true;
     if (storeName) this.name = storeName;
     this.emitDevAction({ type: 'DEVTOOLS_ENABLED', payload: { storeName: this.name } });
   }
 
   attachDevtools(devtools: SolidDevtoolsAdapter): void {
-    if (this.devService === devtools) return;
-    this.devService?.destroy();
+    if (this.destroyed || this.devService === devtools) return;
+    const previous = this.devService;
     this.devService = devtools;
+    releaseDevtools(previous);
   }
 
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    batch(() => Object.keys(this.data.root).forEach((k) => this.cleanupPath(k)));
+    if (this.devActive && (this.devService || hasDevListeners())) {
+      batch(() => Object.keys(this.data.root).forEach((k) => this.cleanupPath(k)));
+    }
     if (this.#registryName !== null) unregisterStore(this.#registryName, this);
     this.emitDevAction({ type: 'STORE_DESTROYED', payload: { storeName: this.name } });
     this.devActive = false;
     this.reactivity?.destroy();
     this.reactivity = undefined;
-    this.devService?.destroy();
+    const previous = this.devService;
     this.devService = undefined;
+    releaseDevtools(previous);
   }
 
   /** Emits a PROXY_METRICS snapshot (parity with Angular's emitProxyMetrics) when devtools are active; throttling is the caller's. */
   emitProxyMetrics(): void {
-    if (!this.devActive) return;
+    if (!this.devActive || (!this.devService && !hasDevListeners())) return;
     const metrics = this.reactivity?.getProxyMetrics?.();
-    if (metrics) this.devService?.emitProxyMetrics(this.name, metrics);
+    if (metrics) publishMetrics(this.devService, this.name, metrics);
   }
 
   returnStore(): SolidStoreProxy<T> { return this.store; }

@@ -161,7 +161,13 @@ function StoreView() {
   // Devtools events of the `app` store (enabled in App) feed the "Runtime events" panel.
   onMount(() => {
     const unsubscribe = onSolidDevAction((event) => {
-      if (event.storeName === 'app') log(`${event.type}: ${String(event.payload?.path ?? '')}`);
+      if (event.storeName !== 'app') return;
+      const { type, payload } = event;
+      if (type === 'PROXY_METRICS') {
+        log(`${type} · ${payload?.signals} signals, ${payload?.proxies} proxies, ${payload?.branchSubs} branch subscriptions`);
+      } else {
+        log(`${type}: ${String(payload?.path ?? '')}`);
+      }
     });
     onCleanup(unsubscribe);
   });
@@ -188,6 +194,7 @@ function StoreView() {
         <button type="button" onClick={mutateActiveUsers}>Mutate active users</button>
         <button type="button" onClick={addDynamicKey}>Add dynamic key</button>
         <button type="button" onClick={resetBoard}>Reset board</button>
+        {import.meta.env.DEV && <button type="button" onClick={() => appApi.emitProxyMetrics()}>Snapshot proxy metrics</button>}
         <code>state.board.rows[row].cells[col].value = value</code>
       </div>
 

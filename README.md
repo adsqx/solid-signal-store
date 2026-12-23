@@ -608,8 +608,8 @@ useSolidStore('dashboard') === dashboardApi;   // => true
 
 ## Optional Devtools
 
-The main entry contains only the adapter types; the devtools service lives in its own entry
-so production bundles do not include it.
+The main entry exports the global event bus and adapter types. Load the optional service
+from its own entry when you need per-store streams.
 
 <!-- check: prelude, typecheck -->
 ```ts
@@ -622,8 +622,9 @@ if (import.meta.env.DEV) {
 
 Once devtools are enabled, the store emits events describing what it does. The adapter
 exposes them as two streams (`action$` for everything, `readAction$` for everything except
-`PROXY_METRICS`), each with `subscribe(cb)` and `get()`. A subscriber immediately receives
-the most recent event, if there is one.
+`PROXY_METRICS`), each with `subscribe(cb)` and `get()`. Local delivery is synchronous.
+A subscriber immediately receives the most recent event once, including when it joins
+during dispatch. Call the returned handle's `unsubscribe()` to stop listening.
 
 ```ts
 import { createSolidStore } from '@adsq/solid-signal-store';
@@ -646,9 +647,38 @@ api.devAction$.get()?.payload?.signals;   // => 0
 
 Event types are `DEVTOOLS_ENABLED`, `SET_VALUE`, `DELETE`, `MUTATE`, `PROXY_DISPATCH`,
 `ARRAY_DISPATCH`, `CLEANUP`, `STORE_DESTROYED`, and `PROXY_METRICS`. `PROXY_METRICS` reports
-how many signals, proxies and branch subscriptions the store currently holds. For a
-process-wide feed across every store, `onSolidDevAction(cb)` receives the same events
-(asynchronously, with `storeName`) and returns an unsubscribe function.
+how many signals, proxies and branch subscriptions the store currently holds. Request
+one snapshot with `api.emitProxyMetrics()`. You control the sampling rate.
+
+For a process-wide feed across enabled stores, `onSolidDevAction(cb)` receives all these
+events with `storeName`, even without a local adapter. It returns an unsubscribe function.
+
+- Global delivery uses microtasks without replay. Subscribe before the operation you want
+  to observe. Unsubscribing cancels any pending calls. With no global listeners, the
+  store queues no delivery tasks.
+- Each registration is independent, even when two use the same callback. Synchronous
+  exceptions in an observer or adapter hook leave writes and other listeners running.
+- Destroying the store closes its local streams and clears their latest events. Global
+  observers remain registered until you unsubscribe them and can receive `STORE_DESTROYED`.
+
+### Measuring delivery
+
+Run `bun run bench:devtools` (`bun --conditions browser test/devtools-bench.ts`). Each
+sample includes 10,000 writes to `api.state.n` and the wait for global delivery. The
+script verifies the final state and event counts. It excludes setup and teardown.
+
+| Enabled observers | Median ms | Range ms |
+| --- | ---: | ---: |
+| Devtools disabled | 1.60 | 1.18–2.85 |
+| Devtools enabled, no adapter or listeners | 1.72 | 1.19–6.86 |
+| One local `action$` listener | 2.22 | 1.93–5.69 |
+| One global listener | 4.40 | 2.65–10.78 |
+| Both listeners | 4.40 | 2.84–11.00 |
+
+These are seven samples after three warm-ups on a shared Linux x64 machine with an
+AMD EPYC 9V74 and Bun 1.5.0. Scheduling and garbage collection can cause large swings.
+For a browser check, run the demo in development and click **Snapshot proxy metrics**
+in the Store toolbar. Each click adds one entry to **Runtime events**.
 
 ## TypeScript
 
@@ -990,24 +1020,30 @@ bun run dev           # browser demo: Store, Design, and Dashboard views
 bun run install:browsers && bun run test:browser   # Playwright against the demo
 ```
 
+To reuse a local Chromium executable, set `CHROMIUM_PATH` when running
+`bun run test:browser`. You can skip the browser installation in that case.
+
 ## Bundle Size
 
-Measured from the built ESM (`bun run build`) with esbuild minification, as of version
-0.2.0. `solid-js` and `@adsq/jsnq` remain external peers. 1 kB is 1,000 bytes.
+Measured from the built ESM (`bun run build`) with esbuild 0.28.1 minification,
+gzip level 9 and Brotli defaults in Node 24.24.0. `solid-js` and `@adsq/jsnq`
+remain external peers. 1 kB is 1,000 bytes.
 
 | Entry | Minified | Gzip | Brotli |
 | --- | ---: | ---: | ---: |
-| Store core (`@adsq/solid-signal-store`) | 26.0 kB | 9.0 kB | 8.3 kB |
-| Optional JSNQ bridge (`/jsnq`) | 1.7 kB | 0.9 kB | 0.8 kB |
-| Optional devtools (`/devtools`) | 1.0 kB | 0.5 kB | 0.5 kB |
+| Store core (`@adsq/solid-signal-store`) | 30.6 kB | 10.6 kB | 9.7 kB |
+| Optional JSNQ bridge (`/jsnq`) | 1.6 kB | 0.8 kB | 0.7 kB |
+| Optional devtools (`/devtools`) | 1.2 kB | 0.6 kB | 0.5 kB |
 
-The production browser demo, including Solid and the JSNQ operators it uses, is 59.3 kB
-minified and 19.9 kB gzip (`bun run browser-demo:build`). To reproduce an entry:
+The production browser demo script, including Solid and the JSNQ operators it uses,
+is 65.5 kB minified and 22.0 kB gzip (`bun run browser-demo:build`). Reproduce the
+core gzip figure with this command.
 
 ```sh
 bun run build
 npx esbuild dist/index.js --bundle --minify --format=esm \
-  --external:solid-js --external:@adsq/jsnq --external:'@adsq/jsnq/*' | gzip -9 | wc -c
+  --external:solid-js --external:@adsq/jsnq --external:'@adsq/jsnq/*' |
+  node -p "require('node:zlib').gzipSync(require('node:fs').readFileSync(0), { level: 9 }).length"
 ```
 
 ## License
