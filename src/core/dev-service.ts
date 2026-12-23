@@ -1,7 +1,7 @@
 /**
  * Devtools event layer: the event/adapter contracts, the per-store streams (SolidDevService, parity with
  * Angular's DevService) and the legacy global bus behind `onSolidDevAction`. The streams are minimal
- * listener-set subjects that replay the last value on subscribe (BehaviorSubject's "current value").
+ * subjects that replay the last value on subscribe (BehaviorSubject's "current value").
  */
 
 export type StoreDevToolsAction = {
@@ -37,32 +37,72 @@ export const EMPTY_DEV_STREAM: DevStream = Object.freeze({
   get: () => null,
 });
 
-class ListenerStream<T = DevToolsEvent> implements DevStream<T> {
-  private listeners = new Set<(value: T) => void>();
-  private lastValue: T | null = null;
-  private hasValue = false;
+// Copy on subscription changes only. A dispatch holds its original list,
+// while cancellation still takes effect before a pending callback runs.
+// Each subscription owns one slot, including repeated uses of the same fn.
+type Listener<T> = { fn: ((value: T) => void) | null };
 
-  subscribe(cb: (value: T) => void): { unsubscribe(): void } {
-    this.listeners.add(cb);
-    if (this.hasValue) cb(this.lastValue as T);
-    return { unsubscribe: () => this.listeners.delete(cb) };
+class Listeners<T> {
+  current: readonly Listener<T>[] = [];
+
+  add(fn: (value: T) => void): () => void {
+    const entry: Listener<T> = { fn };
+    this.current = [...this.current, entry];
+    return () => {
+      if (!entry.fn) return;
+      entry.fn = null;
+      this.current = this.current.filter(item => item !== entry);
+    };
   }
-
-  emit(value: T): void {
-    this.lastValue = value;
-    this.hasValue = true;
-    for (const fn of this.listeners) {
-      try { fn(value); } catch { /* isolated listener */ }
-    }
-  }
-
-  get(): T | null { return this.lastValue; }
 
   clear(): void {
+    for (const entry of this.current) entry.fn = null;
+    this.current = [];
+  }
+}
+
+function notify<T>(fn: ((value: T) => void) | null, value: T): void {
+  try { fn?.(value); } catch { /* one observer cannot interrupt the rest */ }
+}
+
+function deliver<T>(snapshot: readonly Listener<T>[], value: T): void {
+  for (const item of snapshot) notify(item.fn, value);
+}
+
+class ListenerStream implements DevStream {
+  private readonly listeners = new Listeners<DevToolsEvent>();
+  private lastValue: DevToolsEvent | null = null;
+  private closed = false;
+
+  subscribe(cb: (value: DevToolsEvent) => void): { unsubscribe(): void } {
+    if (this.closed) return EMPTY_DEV_STREAM.subscribe(cb);
+    const unsubscribe = this.listeners.add(cb);
+    if (this.lastValue) notify(cb, this.lastValue);
+    return { unsubscribe };
+  }
+
+  emit(value: DevToolsEvent): void {
+    if (this.closed) return;
+    this.lastValue = value;
+    deliver(this.listeners.current, value);
+  }
+
+  get(): DevToolsEvent | null { return this.lastValue; }
+
+  clear(): void {
+    this.closed = true;
     this.listeners.clear();
     this.lastValue = null;
-    this.hasValue = false;
   }
+}
+
+function metricEvent(storeName: string, metrics: ProxyMetrics): DevToolsEvent {
+  const { signals, proxies, branchSubs } = metrics;
+  return {
+    type: 'PROXY_METRICS',
+    payload: { path: 'proxy-cache', signals, proxies, branchSubs, cacheSize: proxies, cacheKeys: [] },
+    storeName,
+  };
 }
 
 export class SolidDevService implements SolidDevtoolsAdapter {
@@ -77,12 +117,7 @@ export class SolidDevService implements SolidDevtoolsAdapter {
 
   /** Emit a PROXY_METRICS action (parity with Angular DevService.logProxyMetrics) on the action stream only. */
   emitProxyMetrics(storeName: string, metrics: ProxyMetrics): void {
-    const { signals, proxies, branchSubs } = metrics;
-    this.emitAction({
-      type: 'PROXY_METRICS',
-      payload: { path: 'proxy-cache', signals, proxies, branchSubs, cacheSize: proxies, cacheKeys: [] },
-      storeName,
-    });
+    this.emitAction(metricEvent(storeName, metrics));
   }
 
   destroy(): void {
@@ -99,22 +134,37 @@ export function createSolidDevtools(): SolidDevService {
 export type DevBusEvent = StoreDevToolsAction & { storeName?: string };
 export type DevListener = (e: DevBusEvent) => void;
 
-const listeners = new Set<DevListener>();
+const bus = new Listeners<DevBusEvent>();
 
 export function onSolidDevAction(fn: DevListener): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
+  return bus.add(fn);
 }
 
-/** Fans one store event out to its per-store streams (if any) and, asynchronously, the global bus. */
+export function hasDevListeners(): boolean { return bus.current.length > 0; }
+
+function publishGlobal(event: DevBusEvent): void {
+  const snapshot = bus.current;
+  if (snapshot.length) queueMicrotask(() => deliver(snapshot, event));
+}
+
+/** Capture the global audience before a local listener can subscribe or write again. */
 export function publishDev(service: SolidDevtoolsAdapter | undefined, storeName: string, action: StoreDevToolsAction): void {
+  if (!service && !hasDevListeners()) return;
   const event = { ...action, storeName };
-  service?.emitAction(event);
-  if (action.type !== 'PROXY_METRICS') service?.emitRead(event);
-  queueMicrotask(() => {
-    // A throwing listener never affects the others or the store.
-    for (const fn of listeners) {
-      try { fn(event); } catch { /* isolated */ }
-    }
-  });
+  publishGlobal(event);
+  if (!service) return;
+  try { service.emitAction(event); } catch { /* optional instrumentation */ }
+  if (action.type !== 'PROXY_METRICS') {
+    try { service.emitRead(event); } catch { /* optional instrumentation */ }
+  }
+}
+
+/** Custom adapters retain their own metrics hook. The bus works without one. */
+export function publishMetrics(service: SolidDevtoolsAdapter | undefined, storeName: string, metrics: ProxyMetrics): void {
+  if (hasDevListeners()) publishGlobal(metricEvent(storeName, metrics));
+  try { service?.emitProxyMetrics(storeName, metrics); } catch { /* optional instrumentation */ }
+}
+
+export function releaseDevtools(service: SolidDevtoolsAdapter | undefined): void {
+  try { service?.destroy(); } catch { /* teardown must continue */ }
 }

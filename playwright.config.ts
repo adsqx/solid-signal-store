@@ -10,6 +10,7 @@ export default defineConfig({
 
   use: {
     baseURL: 'http://localhost:5174',
+    launchOptions: { executablePath: process.env.CHROMIUM_PATH },
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },

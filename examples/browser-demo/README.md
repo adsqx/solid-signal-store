@@ -29,7 +29,7 @@ and `dashboard` (Dashboard view).
 | --- | --- | --- |
 | **Store** | A 10 x 16 board (160 cells). Left click increments `value` and `clicks` on that one cell, right click cycles its `color`. Each cell binds its own leaves (`store.board.rows[r].cells[c].value()`), so one click updates one cell's text nodes. | `StoreView`, `leftClick`, `rightClick` |
 | **Store toolbar** | **Batch** toggles `api.batch()` around the multi-write click handlers. **Wake** switches `api.wakeUp('grained' \| 'container')`. **Mutate active users** runs a JSNQ `mutate(where(...), update(...))` on `store.users`. **Add dynamic key** assigns `state.runtime.lastAction`, a key that was not in the initial state. **Reset board** replaces the whole `store.board.rows` array and zeroes the counters. | `runBoardMutation`, `setWakeMode`, `mutateActiveUsers`, `addDynamicKey`, `resetBoard` |
-| **Runtime events** | The `app` store's devtools stream (`onSolidDevAction`), for example `SET_VALUE: board.rows.0.cells.0.value`, printed as writes happen. | `onSolidDevAction` in `StoreView` |
+| **Runtime events** | Shows writes from the `app` store. In development, **Snapshot proxy metrics** adds current signal, proxy and branch subscription counts to the log. Changing tabs unsubscribes until the Store view mounts again. | `onSolidDevAction` in `StoreView` |
 | **Design** | Sliders, a text field, and colour pickers write straight into `state.design.componentA.*`; the preview reads those leaves into CSS custom properties. Dragging one slider updates only the bindings that read that path. | `DesignView` |
 | **Dashboard** | A separately named store (`dashboard`) updated on a timer inside `api.batch()`: metric leaves, a per-service field, and a history array with `push` and `shift`. List rows bind changing fields through the index (`dashboard.services[i()].rps()`). `waitForStore` resolves the named store before the timer starts. | `DashboardView`, `App` |
 
@@ -60,6 +60,7 @@ bun run test:browser         # Playwright against the running demo
 | Spec | Covers |
 | --- | --- |
 | `store-reactivity.spec.ts` "store board updates exact leaves..." | Board clicks in both wake modes with batching on and off, the JSNQ mutation, and the dynamic key. |
+| `store-reactivity.spec.ts` "global proxy metrics..." | One global snapshot per click and a clean log when the Store view remounts. |
 | `store-reactivity.spec.ts` "design controls write through nested proxy leaves" | Slider and text writes reaching the preview. |
 | `store-reactivity.spec.ts` "named dashboard store remains reactive" | The timer-driven named store updating its metrics. |
 | `jsnq-bench.spec.ts` | The benchmark page completes and reports results. |

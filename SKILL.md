@@ -247,6 +247,12 @@ for any change beneath it, and a primitive leaf fires only when its value change
 
 ## Devtools and cleanup
 
+The adapter's `action$` and `readAction$` replay their latest event synchronously.
+Use `api.emitProxyMetrics()` to sample counters on `action$` and the global bus.
+Subscribe with `onSolidDevAction(cb)` before publishing. The global bus delivers
+in microtasks without replay and works with any enabled store. Keep the returned
+unsubscribe function and call it on cleanup.
+
 <!-- check: prelude, typecheck -->
 ```ts
 if (import.meta.env.DEV) {

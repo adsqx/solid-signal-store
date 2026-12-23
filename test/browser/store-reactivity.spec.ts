@@ -37,6 +37,20 @@ test.describe('SolidStore browser demo', () => {
     expect(errors).toEqual([]);
   });
 
+  test('global proxy metrics arrive once and never replay when the view remounts', async ({ page }) => {
+    const log = page.locator('.event-log');
+    await expect(log).toContainText('DEVTOOLS_ENABLED');
+    const snapshot = page.getByRole('button', { name: 'Snapshot proxy metrics' });
+    const metrics = log.locator('code').filter({ hasText: 'PROXY_METRICS' });
+    await snapshot.click();
+    await expect(metrics).toHaveText([/PROXY_METRICS · [1-9]\d* signals, [1-9]\d* proxies, \d+ branch subscriptions/]);
+    await page.getByRole('button', { name: 'Design' }).click();
+    await page.getByRole('button', { name: 'Store', exact: true }).click();
+    await expect(log).toContainText('No events yet');
+    await snapshot.click();
+    await expect(metrics).toHaveCount(1);
+  });
+
   test('design controls write through nested proxy leaves', async ({ page }) => {
     await page.getByRole('button', { name: 'Design' }).click();
     await expect(page.getByTestId('solid-design-page')).toBeVisible();
