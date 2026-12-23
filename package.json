@@ -37,8 +37,8 @@
     "AGENTS.md"
   ],
   "scripts": {
-    "bench:pipeline": "node --conditions=browser ../jsnq/bench/pipeline.mjs solid:solid=.",
-    "bench:size": "node ../jsnq/bench/sizes.mjs solid:solid=.",
+    "bench:pipeline": "node --conditions=browser ../jsnq/bench/pipeline.mjs --require-jsnq=declared solid:solid=.",
+    "bench:size": "node ../jsnq/bench/sizes.mjs --require-jsnq=declared solid:solid=.",
     "dev": "bun run --cwd examples/browser-demo dev",
     "demo:install": "bun install --cwd examples/browser-demo",
     "build": "node scripts/clean-dist.mjs && tsc && node scripts/fix-dist-esm-extensions.mjs",
@@ -91,7 +91,7 @@
     "solid-js": "1.9.14",
     "tsx": "^4.0.0",
     "typescript": "^5.4.0",
-    "@adsq/jsnq": "git+https://github.com/adsqx/jsnq.git#45ab83de1b8fdb9d8f2fc75d1db2367f9fa70a38"
+    "@adsq/jsnq": "git+https://github.com/adsqx/jsnq.git#b5f3abded34f9a27551314d6e755a74c624caf68"
   },
   "keywords": [
     "solid",
