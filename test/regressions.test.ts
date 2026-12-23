@@ -197,4 +197,38 @@ function watch(read: () => unknown) {
   api.destroy();
 }
 
+// ---------------------------------------------------------------------------------------------
+// Data keys named like an operation: the object's own key wins, everything else keeps the operation
+// ---------------------------------------------------------------------------------------------
+{
+  const reserved = ['sort', 'filter', 'map', 'find', 'some', 'every', 'includes', 'indexOf', 'findIndex', 'push', 'pop',
+    'shift', 'unshift', 'splice', 'reverse', 'length', 'mutate', 'pipe', 'array', 'select', 'query', 'computedOf'];
+  const rootOnly = ['setValue', 'readStore', 'deleteValue', 'wakeUp', 'batch'];
+  for (const key of [...reserved, ...rootOnly]) {
+    const api = fresh({ [key]: 'root', view: { [key]: 'a' }, list: [{ [key]: 'item' }] } as Record<string, any>);
+    const s = api.store as any;
+    assert(s[key]() === 'root' && s.view[key]() === 'a' && s.list[0][key]() === 'item', `${key}: own key reads as data`);
+    const leaf = watch(() => s.view[key]());
+    s.view[key] = 'b';
+    s.view.$draft[key] = 'c';
+    assert(same(leaf.seen, ['a', 'b', 'c']), `${key}: own key is reactive`);
+    leaf.dispose();
+    api.destroy();
+  }
+
+  // the operation stays while the node holds no such key, and returns once the key is gone
+  const api = fresh({ view: { sort: 'name' } as Record<string, any>, later: null as any, list: [3, 1, 2] });
+  const s = api.store as any;
+  s.later.push(1);
+  assert(s.list.length === 3 && same(s.list.filter((n: number) => n > 1), [3, 2]), 'arrays keep their methods');
+  delete s.view.sort;
+  s.view = [2, 1];
+  s.view.sort();
+  assert(same(api.readStore('view'), [1, 2]), 'the same node sorts once it holds an array');
+  s.view = { sort: 'age' };
+  assert(s.view.sort() === 'age', 'and reads data again when it holds the object');
+  assert(typeof s.view.$query === 'function' && typeof s.$mutate === 'function', '$ operations are never shadowed');
+  api.destroy();
+}
+
 console.log('All regression tests passed.');

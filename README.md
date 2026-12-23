@@ -197,11 +197,16 @@ edited. Read the leaves you render, or pick a wake mode that walks the parent ch
 ### Reserved Names
 
 Some property names on a node are API, not data: `$val`, `$signal`, `$subscribe`, the
-`$`-prefixed operations (`$query`, `$mutate`, and so on), `mutate`, `pipe`, `array`,
-`select`, `query`, `computedOf`, `toString`, `valueOf`, `toJSON`, `length`, and the array
-methods listed under [Arrays](#arrays). At the store root, `setValue`, `readStore`,
-`deleteValue`, `wakeUp`, and `batch` are reserved as well. A data key with one of those
-names cannot be reached with property access, so do not use them as keys in state.
+`$`-prefixed operations (`$query`, `$mutate`, and so on), `toString`, `valueOf`, and
+`toJSON`. A data key with one of those names cannot be reached with property access, so do
+not use them as keys in state.
+
+The bare operation names are softer: `mutate`, `pipe`, `array`, `select`, `query`,
+`computedOf`, `length`, the array methods listed under [Arrays](#arrays) and, at the store
+root, `setValue`, `readStore`, `deleteValue`, `wakeUp`, and `batch`. When the node holds an
+object that owns such a key, the key is data: with `{ view: { sort: 'name' } }`,
+`store.view.sort()` returns `'name'`. Arrays, missing values and objects without the key
+keep the operation, and the `$`-prefixed form of an operation always works.
 
 ### Derived Values
 
@@ -877,10 +882,11 @@ Import the entry once during bootstrap: `import '@adsq/solid-signal-store/jsnq'`
 
 See [TypeScript](#typescript): use `store.$draft` (typed plain-JSON writes), `api.setValue`, or an untyped store.
 
-### A key called `filter`, `length`, `query`, or `mutate` cannot be read
+### An optional key called `filter`, `length`, `query`, or `mutate` reads as an operation
 
-Those names are reserved on every node (see [Reserved Names](#reserved-names)). Rename the
-key, or read it with `api.readStore('filter')` when you do not need reactivity.
+Such a name is data only while the object owns the key (see
+[Reserved Names](#reserved-names)). Initialize it, for example with `null`, instead of
+leaving it out.
 
 ### I mutated `store.user()` and nothing updated
 
