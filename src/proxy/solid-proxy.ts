@@ -3,7 +3,6 @@
 
 import type { JsonMutationResult } from '@adsq/jsnq/data-engine';
 import { deleteResult, setResult } from '../internal/util';
-import { isValidPath, normalizePath } from '../internal/path';
 import { NodeHandler } from './proxy-handler';
 import { WakeEngine } from './wake-engine';
 import type { MutatorSurface, ProxyContext, SolidProxyOptions, StoreMutator } from './types';
@@ -77,31 +76,14 @@ export function createSolidProxy<T>(mutator: StoreMutator, options: SolidProxyOp
     const cached = registry.get(path);
     if (cached) return cached;
 
-    const [read] = engine.getSignal(path);
-    const fn = (() => read()) as () => unknown;
-    // Visible to `in` and descriptor lookups; reads themselves are answered by the get trap.
-    Object.defineProperties(fn, {
-      $val: { get: read, configurable: true },
-      $signal: { get: () => read, configurable: true },
-    });
-
-    const proxy = new Proxy(fn, new NodeHandler(ctx, path, read));
+    // Navigation alone does not observe a value. The first call binds the signal once,
+    // and later calls reuse it without a registry lookup. The trie builds its own parents.
+    let accessor: (() => unknown) | undefined;
+    const read = () => (accessor ??= engine.getSignal(path)[0])();
+    const proxy = new Proxy(read, new NodeHandler(ctx, path, read));
     registry.set(path, proxy);
     mutator.prefetch(path);
-    ensureParents(path);
     return proxy;
-  }
-
-  // Every ancestor proxy exists, root first. Paths that do not normalize to a valid path (a segment with
-  // '-', a leading digit, a forbidden name) have no ancestors here, which also keeps container-mode
-  // parent wake off for them.
-  function ensureParents(path: string): void {
-    if (!path.includes('.') || !isValidPath(path)) return;
-    const normalized = path.includes('[') ? normalizePath(path) : path;
-    for (let dot = normalized.indexOf('.'); dot !== -1; dot = normalized.indexOf('.', dot + 1)) {
-      const parent = normalized.slice(0, dot);
-      if (!registry.get(parent)) make(parent);
-    }
   }
 
   mutator.bindReactivity?.(engine);

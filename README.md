@@ -6,21 +6,22 @@
 Fine-grained state for SolidJS built on a **callable nested proxy**. Every path in your
 state is both a value and a function: `store.user.name()` reads that path and subscribes the
 running effect or JSX binding to exactly that path, and an ordinary assignment such as
-`store.user.name = 'Ada'` wakes only the consumers of that path. There are no actions,
+`api.state.user.name = 'Ada'` wakes only the consumers of that path. There are no actions,
 reducers, or setter functions to wire up, and arrays, dynamic keys, batching, and named
 stores are handled by the same proxy. JSNQ queries and bulk mutations, and devtools, are
 optional entries that stay out of your bundle until you import them.
 
-```js
-store.user.name();          // read + subscribe to "user.name" only
-store.user.name = 'Ada';    // write + wake only the consumers of "user.name"
+```ts
+const { store, state } = api;
+store.user.name();          // subscribe to user.name
+state.user.name = 'Ada';    // typed JSON assignment
 ```
 
 ## Contents
 
 - [Install](#install)
 - [Quick Start](#quick-start)
-- [Writing Like Plain JSON: `$draft`](#writing-like-plain-json-draft)
+- [Writing Like Plain JSON](#writing-like-plain-json)
 - [Core Concepts](#core-concepts)
 - [In Solid Components](#in-solid-components)
 - [Arrays](#arrays)
@@ -42,6 +43,17 @@ store.user.name = 'Ada';    // write + wake only the consumers of "user.name"
 
 ## Install
 
+The registry command below installs the published release. The common factory and `state`
+view require this source revision. For source development, run `npm ci` in the checkout.
+The lockfile pins the tested JSNQ source while 0.2.1 is unpublished. To consume both Git
+repositories in an application with the framework installed, enable lifecycle scripts and run
+
+```sh
+npm install 'git+https://github.com/adsqx/jsnq.git#45ab83de1b8fdb9d8f2fc75d1db2367f9fa70a38' 'git+https://github.com/adsqx/solid-signal-store.git#main'
+```
+
+For the published release use
+
 ```sh
 npm install solid-js @adsq/solid-signal-store @adsq/jsnq
 # or
@@ -52,6 +64,31 @@ bun add solid-js @adsq/solid-signal-store @adsq/jsnq
 for path reads and writes, so `@adsq/jsnq` must be installed even if you never run a query.
 Declaring it in your own `package.json` also lets strict installers such as pnpm and Yarn
 PnP resolve the operator imports (`@adsq/jsnq/operators/where`) that your code makes.
+
+## Shared JSON write API
+
+The source version exports the same `createStore` factory in Angular, React and Solid.
+Each call creates an independent instance. Use `api.store.user.name()` in JSX and dispose with `api.destroy()` on cleanup. Keep `createSolidStore` for named stores.
+
+```ts
+import { createStore } from '@adsq/solid-signal-store';
+
+const api = createStore({ user: { name: 'Ann', tags: [] as string[] } });
+api.state.user.name = 'Ada';
+api.batch(state => {
+  state.user.tags.push('admin');
+  state.user.name = 'Ada Lovelace';
+});
+```
+
+Use the live, untracked `state` view for writes. Reads that drive rendering use the framework's
+reactive API. The write syntax is shared. React rolls back failed batches, while Angular and Solid
+flush edits already made in a batch.
+
+Use nonempty identifier keys for portable writes. Angular and Solid use dot paths internally.
+A state write, delete or nested view with a literal dot, opening bracket or backslash in a
+key throws instead of changing a different branch. For example, use `state.a.b` for a nested
+property. React also supports literal keys such as `state['a.b']`.
 
 ## Quick Start
 
@@ -65,55 +102,42 @@ const api = createSolidStore<State>({
   dashboard: { tiles: 12 },
 }, 'app');
 
-const store = api.store;                 // read and subscribe: store.user.name()
-const draft = store.$draft;              // typed plain-JSON write view, see below
+const { store, state } = api;
 
 store.user.name();                       // => 'Ann'
-draft.user.name = 'Ada';
-draft.user.tags.push('maintainer');
+state.user.name = 'Ada';
+state.user.tags.push('maintainer');
 store.user.name();                       // => 'Ada'
 store.user.tags();                       // => ['admin', 'maintainer']
 ```
 
-In plain JavaScript, or when `store` is typed `any`, you can also assign to `store`
-directly: `store.user.name = 'Ada'`. In TypeScript use `store.$draft` (next section) or
-`api.setValue`; the reason is explained in [TypeScript](#typescript).
+## Writing Like Plain JSON
 
-## Writing Like Plain JSON: `$draft`
-
-On a typed store `store.user.name` is typed as the accessor, so `store.user.name = 'Ada'` is
-a compile error. `store.$draft` (also `api.draft`) is an opt-in view typed as your plain
-data, `Draft<State>`, so writes look and typecheck exactly like plain JSON while every
-write still goes through the store: the same precise wake, the same devtools event.
+Use **`api.state` for typed edits** and **`api.store` for reactive reads**. Both address the
+same tree. `state` has the shape of your JSON, so TypeScript checks each assignment, including
+array elements, tuple positions, and optional properties. It also removes `readonly` from the
+write view. There is no extra copy of the state to keep in sync.
 
 <!-- check: prelude -->
 ```ts
-const draft = api.draft;                 // same object as store.$draft
-
-draft.user.name = 'Ada';                 // typed: `= 1` is a compile error
-draft.user.tags.push('maintainer');      // routed to the store's array methods
-draft.user.preferences.theme = 'dark';
-delete draft.user.preferences.theme;     // same as delete store.user.preferences.theme
-draft.userList.find((u) => u.id === 2)!.active = true;   // elements are draft proxies too
-JSON.stringify(draft.dashboard);         // => '{"tiles":12}'
+const { state } = api;
+state.user.name = 'Ada';
+state.user.tags.push('maintainer');
+state.user.preferences.theme = 'dark';
+delete state.user.preferences.theme;
+state.userList.find(u => u.id === 2)!.active = true;
+JSON.stringify(state.dashboard);         // => '{"tiles":12}'
 store.userList[1].active();              // => true
 ```
 
-Spread, `Object.keys`, `Array.isArray` and `for...of` behave like on plain data.
-
-- **Reads are snapshots, not subscriptions.** A primitive read returns the current plain
-  value and never subscribes the running effect, memo or template. Keep reactive reads on
-  `store.x()`; use `$draft` in handlers and other non-reactive code.
-- **Objects and arrays come back as draft proxies** for that path. They always show the
-  value currently at the path (after a parent replacement or an array reorder too), and
-  assigning through them writes through the store.
-- **Array mutators** (`push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`,
-  `fill`, `copyWithin`) call the store's array operations. Reading methods (`map`, `filter`,
-  `find`, `some`, `indexOf`, ...) run over the draft view, so the elements they return are
-  draft proxies.
-- **Writing a draft proxy as a value stores a detached plain copy** (`draft.a = draft.b`
-  never aliases two paths).
-- Any node has the same view rooted at itself: `store.user.$draft.name = 'Ada'`.
+- **Reads through `state` are untracked.** Use `store.user.name()` in JSX and memos.
+- **Objects and arrays follow a path.** A retained `state.rows[0]` follows index zero
+  after a reorder. Spread, `Object.keys`, `Array.isArray` and `for...of` work as on plain data.
+- **Array elements stay writable** through `state.rows.find(...)` and `state.rows.filter(...)`.
+  Array mutations use the same dispatch and wake rules as the callable proxy.
+- **Assignments detach data.** Assigning `state.a = state.b` copies the current plain value.
+- **Existing views keep working.** `api.draft` and `store.$draft` return `api.state`.
+  Each node still offers a nested view, for example `store.user.$draft.name = 'Ada'`.
 
 Create stores at module scope (or once, in a context) and import them where they are used. A
 store is not tied to a component, and creating one inside a component body would rebuild
@@ -145,9 +169,9 @@ assigning `undefined` deletes a key:
 
 <!-- check: prelude -->
 ```ts
-store.$draft.user.preferences.theme = 'dark';
+api.state.user.preferences.theme = 'dark';
 store.user.preferences.theme();          // => 'dark'
-store.$draft.user.preferences.theme = undefined;
+api.state.user.preferences.theme = undefined;
 store.user.preferences();                // => {}
 ```
 
@@ -176,9 +200,9 @@ createRoot(() => {
   createEffect(() => log.push(`tiles=${store.dashboard.tiles()}`));
 });
 
-store.$draft.user.name = 'Ada';      // wakes only the name effect
-store.$draft.user.name = 'Ada';      // same primitive value: nothing wakes
-store.$draft.dashboard.tiles = 13;   // wakes only the tiles effect
+api.state.user.name = 'Ada';      // wakes only the name effect
+api.state.user.name = 'Ada';      // same primitive value: nothing wakes
+api.state.dashboard.tiles = 13;   // wakes only the tiles effect
 
 log;                          // => ['name=Ann', 'tiles=12', 'name=Ada', 'tiles=13']
 ```
@@ -194,12 +218,23 @@ edited. Read the leaves you render, or pick a wake mode that walks the parent ch
 [Batch And Wake Modes](#batch-and-wake-modes) and the
 [FAQ](#the-ui-does-not-update-after-i-edit-a-field-of-an-object-or-array-i-read-as-a-whole).
 
+### Opt-in branch snapshots
+
+Use `createSolidStore(initial, name, { mutationMode: 'copy-on-write' })` to preserve
+previously read JSON branches when the store changes. Affected ancestors get new
+references, and unchanged branches stay shared. The default mode updates in place.
+
+Only writes through the store have this guarantee. Treat raw values returned from
+`store.user()` and `api.readStore()` as read-only. The live `api.state` view always
+follows the current data. Batching groups notifications and provides no rollback.
+
 ### Reserved Names
 
 Some property names on a node are API, not data: `$val`, `$signal`, `$subscribe`, the
 `$`-prefixed operations (`$query`, `$mutate`, and so on), `toString`, `valueOf`, and
-`toJSON`. A data key with one of those names cannot be reached with property access, so do
-not use them as keys in state.
+`toJSON`. The callable proxy also reserves `then` to avoid accidental Promise assimilation.
+Use `api.state` to access data with these names. An ordinary field called `state` remains
+available as `api.store.state()`.
 
 The bare operation names are softer: `mutate`, `pipe`, `array`, `select`, `query`,
 `computedOf`, `length`, the array methods listed under [Arrays](#arrays) and, at the store
@@ -221,8 +256,8 @@ createRoot((dispose) => {
   const greeting = createMemo(() => `Hello ${store.user.name()}`);
   const doubled = api.computedOf((s) => s.dashboard.tiles() * 2);
 
-  store.$draft.user.name = 'Ada';
-  store.$draft.dashboard.tiles = 20;
+  api.state.user.name = 'Ada';
+  api.state.dashboard.tiles = 20;
 
   greeting();          // => 'Hello Ada'
   doubled();           // => 40
@@ -242,9 +277,9 @@ if the Solid owner that created the observable is disposed.
 const titles: string[] = [];
 const sub = api.select((s) => s.user.name().toUpperCase()).subscribe((v) => titles.push(v));
 
-store.$draft.user.name = 'Ada';
+api.state.user.name = 'Ada';
 sub.unsubscribe();
-store.$draft.user.name = 'Grace';
+api.state.user.name = 'Grace';
 
 titles;                // => ['ANN', 'ADA']
 ```
@@ -276,7 +311,7 @@ export function Dashboard() {
 
       <p>{store.history.length} samples</p>
 
-      <button onClick={() => { store.$draft.dashboard.tiles = store.dashboard.tiles() + 1; }}>
+      <button onClick={() => { api.state.dashboard.tiles++; }}>
         Add tile
       </button>
     </>
@@ -350,7 +385,9 @@ Every other `Array.prototype` method works on an array node too: non-mutating on
 `fill` / `copyWithin` commit like the mutations above. On an object node those names stay
 ordinary data keys (`store.config.values` reads the `values` key).
 
-Replacing one element or editing a field of one element wakes that element's own paths
+Deleting an index shifts the tail. A direct append, index deletion, or change to
+`state.services.length` wakes the array and synchronizes affected indices.
+Replacing one existing element or editing a field of one element wakes that element's own paths
 (`services.0`, `services.0.rps`) but not the array node. To make an array consumer such as
 `<For each={store.services()}>` see a replaced element in the default mode, splice it in
 (`store.services.splice(i, 1, item)`) or use the fluent chain below; to update a
@@ -397,15 +434,15 @@ import { createEffect, createRoot } from 'solid-js';
 let runs = 0;
 createRoot(() => createEffect(() => { store.user.name(); store.dashboard.tiles(); runs++; }));
 
-api.batch(() => {
-  store.$draft.user.name = 'Grace';
-  store.$draft.dashboard.tiles = 16;
+api.batch(state => {
+  state.user.name = 'Grace';
+  state.dashboard.tiles = 16;
   store.dashboard.tiles();   // => 16
 });
 runs;                        // => 2
 
-store.$draft.user.name = 'Hopper';
-store.$draft.dashboard.tiles = 20;
+api.state.user.name = 'Hopper';
+api.state.dashboard.tiles = 20;
 runs;                        // => 4
 ```
 
@@ -413,7 +450,9 @@ State writes inside `batch()` are synchronous and immediately readable, while So
 back effects and memos until the outermost batch returns, so several writes produce one
 reactive update. Batches nest. A single write needs no batch, and array and JSNQ
 operations already batch their own multi-step commits. `api.batch(fn)` returns the value
-of `fn`.
+of `fn`. The argument is the same live view as `api.state`. Existing zero-argument
+callbacks keep working. Batching defers notifications. If the callback throws, writes
+already made remain visible.
 
 ### Wake Modes
 
@@ -445,11 +484,11 @@ import { createMemo, createRoot } from 'solid-js';
 const summary = createRoot(() => createMemo(() => store.user().name));
 
 // Grained: the memo read the container, so a leaf write does not wake it.
-store.$draft.user.name = 'Grace';
+api.state.user.name = 'Grace';
 summary();                  // => 'Ann'
 
 api.wakeUp('container');
-store.$draft.user.name = 'Hopper';
+api.state.user.name = 'Hopper';
 summary();                  // => 'Hopper'
 ```
 
@@ -502,7 +541,7 @@ const seen: number[] = [];
 const subscription = active.subscribe((users) => seen.push(users.length));
 
 active();                                                     // => [{ id: 1, name: 'Ann', active: true, score: 10 }]
-store.$draft.userList[1].active = true;
+api.state.userList[1].active = true;
 active().length;                                              // => 2
 
 subscription.unsubscribe();
@@ -602,7 +641,7 @@ api.setValue('n', 2);
 api.emitProxyMetrics();
 
 seen;   // => ['DEVTOOLS_ENABLED', 'SET_VALUE n', 'PROXY_METRICS proxy-cache']
-api.devAction$.get()?.payload?.signals;   // => 1
+api.devAction$.get()?.payload?.signals;   // => 0
 ```
 
 Event types are `DEVTOOLS_ENABLED`, `SET_VALUE`, `DELETE`, `MUTATE`, `PROXY_DISPATCH`,
@@ -640,20 +679,18 @@ Things worth knowing:
 
 <!-- check: prelude=min -->
 ```ts
-// 1. Path-based setter: any value, path checked only at runtime.
+// A runtime path still works for a dynamic key.
 api.setValue('user.name', 'Grace');
 
-// 2. The typed plain-JSON view `$draft` (type `Draft<State>`): assign like plain data.
-store.$draft.user.name = 'Ada';
-store.$draft.user.tags.push('maintainer');
-
-// 3. Untyped code: `const store: any = api.store` accepts assignment directly.
+// The JSON view checks both field names and values.
+api.state.user.name = 'Ada';
+api.state.user.tags.push('maintainer');
 
 store.user.name();                       // => 'Ada'
 store.user.tags();                       // => ['admin', 'maintainer']
 ```
 
-  `$draft` reads are untracked snapshots (see [Writing Like Plain JSON](#writing-like-plain-json-draft));
+- `api.state` reads are untracked (see [Writing Like Plain JSON](#writing-like-plain-json));
   keep reactive reads on `store.user.name()`.
 - **Optional fields** (`nick?: string`) are optional on the proxy type too. Use `?.()` or a
   non-null assertion when reading them, or declare the field as `string | undefined`
@@ -669,9 +706,10 @@ store.user.tags();                       // => ['admin', 'maintainer']
 The initial state is cloned when `createSolidStore` is called. Everything reactive around it
 is created on demand:
 
-- a proxy node and its Solid signal are created the first time your code navigates to a
-  path (`store.user.name`), together with the nodes above it. Paths you never touch have
-  neither;
+- Navigating `store.user.name` creates callable nodes. Calling `store.user.name()` allocates
+  a signal for the leaf. Its parents need no signals unless read separately.
+- JSON writes use the same commit path directly. Writing a new deep key through
+  `api.state` allocates no callable nodes or Solid signals.
 - proxy nodes are cached with weak references and are collected when unreferenced;
 - computed projections (`computedOf`, `select`) and live queries exist only when requested;
 - a subscription allocates an effect only on `subscribe()` and disposes it on unsubscribe;
@@ -759,6 +797,7 @@ Types exported from the main entry: `SolidStoreOptions`, `WaitForStoreOptions`,
 
 | Option | Type | Default | Purpose |
 | --- | --- | --- | --- |
+| `mutationMode` | `'in-place' \| 'copy-on-write'` | `'in-place'` | [Preserve previously read branches](#opt-in-branch-snapshots) across writes. |
 | `wakeParentsOnChange` | `boolean` | `false` | Start in container (`leaf`) wake mode instead of `grained`. |
 | `preciseMutationWake` | `boolean` | `false` | Fine-grained wake for eligible flat `mutate` calls and `splice`. |
 | `bridgeErrorMode` | `'throw' \| 'warn' \| 'silent'` | `'warn'` | How `mutate` handles an operator execution error. |
@@ -772,8 +811,9 @@ Types exported from the main entry: `SolidStoreOptions`, `WaitForStoreOptions`,
 | Member | Purpose | Signature |
 | --- | --- | --- |
 | `store` | The callable proxy root. `returnStore()` returns the same object. | `SolidStoreProxy<T>` |
-| `draft` | The plain-JSON write view of the whole store, same object as `store.$draft`. Reads are untracked; writes go through the store. | `Draft<T>` |
-| `batch` | Group writes into one reactive update. | `<R>(fn: () => R) => R` |
+| `state` | Typed JSON view for untracked reads and reactive writes. | `Draft<T>` |
+| `draft` | Compatibility alias for `state`, also available as `store.$draft`. | `Draft<T>` |
+| `batch` | Group writes into one reactive update. The callback may ignore the argument. | `<R>(fn: (state: Draft<T>) => R) => R` |
 | `wakeUp` | Set the default wake mode, or wake one path now. | `(mode: SolidWakeMode) => void` / `(path: string, mode?: SolidWakeMode) => void` |
 | `setWakeMode`, `wakePath` | Aliases for the two `wakeUp` forms. | `(mode) => void`, `(path, mode = 'grained') => void` |
 | `setValue` | Write by path string. | `(path: string, value: unknown) => void` |
@@ -783,7 +823,7 @@ Types exported from the main entry: `SolidStoreOptions`, `WaitForStoreOptions`,
 | `$query`, `$queryOne` | One-shot JSNQ snapshot at a path. | `(path, ...ops) => unknown[]` / `unknown` |
 | `$liveQuery`, `$liveQueryOne` | Reactive JSNQ query at a path. | `(path, ...ops) => StoreLiveQuery<unknown[]>` / `<unknown>` |
 | `pipe` | JSNQ pipeline wrapper for a branch. | `(path, ...ops) => any` |
-| `array` | Fluent array chain for a path. | `(path: string) => ArrayChain` |
+| `array` | Fluent chain with the element type inferred from a literal path. | `<P extends string>(path: P) => ArrayChain<ArrayItem<T, P>>` |
 | `select` | Subscribable projection of store reads. | `<R>(project: (state: SolidStoreProxy<T>) => R, options?) => { subscribe(cb), readonly value }` |
 | `computedOf` | Memo over store reads. Create it inside a reactive owner. | `<R>(project: (state: SolidStoreProxy<T>) => R) => Accessor<R>` |
 | `enableDevTools` | Start emitting devtools events. | `(storeName?: string) => void` |
@@ -805,7 +845,7 @@ Every node of `store` (root, object, array, or leaf) has:
 | `node()` | Reactive read of the path. Same as `node.$val`. |
 | `node.$val` | Reactive read as a property. |
 | `node.$signal` | The underlying Solid accessor, `() => T`. |
-| `node.$draft` | Untracked plain-JSON read/write view rooted at this path, typed `Draft<T>` (deep-mutable plain data type). See [Writing Like Plain JSON](#writing-like-plain-json-draft). |
+| `node.$draft` | Untracked plain-JSON read/write view rooted at this path, typed `Draft<T>` (deep-mutable plain data type). See [Writing Like Plain JSON](#writing-like-plain-json). |
 | `node.$subscribe(cb, options?)` | Subscribe to the path's value. Returns `{ unsubscribe, dispose }`. On an object or array it fires for any change beneath it; primitive leaves are deduplicated with `Object.is`. Pass `equals` to override. |
 | `node.$query`, `$queryOne`, `$liveQuery`, `$liveQueryOne`, `$mutate`, `$pipe`, `$array` | The JSNQ and array operations, with a `$` prefix that can never collide with a data key. |
 | `node.toJSON()`, `node.valueOf()` | Plain value, so `JSON.stringify(store.user)` works. |
@@ -880,7 +920,7 @@ Import the entry once during bootstrap: `import '@adsq/solid-signal-store/jsnq'`
 
 ### `store.user.name = 'Ada'` is a TypeScript error
 
-See [TypeScript](#typescript): use `store.$draft` (typed plain-JSON writes), `api.setValue`, or an untyped store.
+Use `api.state.user.name = 'Ada'`. The [TypeScript](#typescript) section explains why the callable path keeps its accessor type.
 
 ### An optional key called `filter`, `length`, `query`, or `mutate` reads as an operation
 
@@ -891,7 +931,7 @@ leaving it out.
 ### I mutated `store.user()` and nothing updated
 
 Reads return the store's own objects, not copies, and mutating one bypasses the wake. Write
-through the proxy (`store.user.name = ...`) or `api.setValue`.
+through `api.state.user.name` or `api.setValue`.
 
 ### My named store disappeared, or two stores share a name
 
@@ -911,7 +951,7 @@ boundary.
 | Requirement | Supported |
 | --- | --- |
 | `solid-js` | `>=1.8.0 <2.0.0` (peer). Developed and tested against 1.9.14. Solid 2 is not supported. |
-| `@adsq/jsnq` | `^0.2.0` (peer). |
+| `@adsq/jsnq` | `^0.2.1` (peer). |
 | TypeScript | Declarations are bundled. Developed with TypeScript 5.4+. |
 | Module format | ESM only (`"type": "module"`); there is no CommonJS build. |
 | Language level | Built to ES2022. Needs `Proxy` and `WeakRef`; `FinalizationRegistry` is used when present. |
@@ -974,15 +1014,20 @@ npx esbuild dist/index.js --bundle --minify --format=esm \
 
 MIT
 
+## Stage benchmarks
 
-### Opt-in branch snapshots
+The three stores use one [JSNQ benchmark runner](https://github.com/adsqx/jsnq/tree/main/bench).
+Check out JSNQ at `../jsnq` next to this repository. From the store checkout run
 
-`createSolidStore(initial, name, { mutationMode: 'copy-on-write' })` preserves prior JSON branch
-references across future store writes while sharing untouched branches. The default still mutates
-in place and preserves its existing wake modes. In copy-on-write mode, consumers of a changed
-ancestor also see the new reference; unrelated branches are not refreshed as a result.
+```sh
+npm ci
+npm run --silent bench:pipeline -- --quick --stage=state --stage=state-cached
+npm run --silent bench:pipeline -- --stage=notify --rows=512 --observers=64 --profile --jsonl
+npm ci --prefix ../jsnq/bench
+npm run --silent bench:pipeline -- --quick --compare
+npm run --silent bench:size
+```
 
-Use the callable proxy, `$draft`, or the store write methods for changes. Do not edit values handed
-out by the store directly. This setting does not deep-freeze input callbacks and is not rollback for
-a thrown batch. The implementation uses the same generation ownership rules as the Angular adapter,
-without replacing the Solid observed-path signal graph.
+The first two measurements require only the checkout and the built store. The last two use
+the separate comparison dependencies. The JSON report includes round medians, p95, projection counts for notifications, and optional V8 self-time samples.
+These are store operations. To measure a component, profile its rendering separately.

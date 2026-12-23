@@ -1,10 +1,11 @@
 // The signal graph: one signal per observed path, plus every wake strategy that dirties them.
 
-import { createSignal, type Accessor, type Setter } from 'solid-js';
+import { createSignal, untrack, type Accessor, type Setter } from 'solid-js';
 import type { JsonMutationResult } from '@adsq/jsnq/data-engine';
-import { enumerateAncestors, normalizePath } from '../internal/path';
-import { GenerationalCache } from '@adsq/jsnq/data-engine';
-import type { OwnedMutation } from '../core/owned-state';
+import { normalizePath } from '../internal/path';
+import { GenerationalCache, getJsonAffectedPaths } from '@adsq/jsnq/data-engine';
+import type { StoreMutation } from '../core/store-data';
+import { peek } from './write';
 import { isBranch } from '../internal/util';
 import type { SolidProxyMetrics, SolidStoreReactivity } from '../core/types';
 import { SignalTrie } from './signal-trie';
@@ -47,7 +48,7 @@ export class WakeEngine implements SolidStoreReactivity {
     let pair = this.signals.get(path);
     if (!pair) {
       const snapshots = this.mutator.ownsSnapshots;
-      const [read, write] = createSignal(this.peek(path), { equals: snapshots ? Object.is : signalEquals });
+      const [read, write] = createSignal(peek(this.mutator, path), { equals: snapshots ? Object.is : signalEquals });
       pair = snapshots ? [() => { const value = read(); this.mutator.observe?.(value); return value; }, write] : [read, write];
       this.signals.set(path, pair);
       this.index.add(path);
@@ -55,13 +56,14 @@ export class WakeEngine implements SolidStoreReactivity {
     return pair;
   }
 
-  private peek(path: string): unknown {
-    return this.mutator.peek ? this.mutator.peek(path) : this.mutator.read(path);
-  }
-
   /** Re-reads `path` into its signal (when observed) and reports it to the test hook. */
   private updateSignal(path: string): void {
-    this.signals.get(path)?.[1](this.peek(path));
+    const signal = this.signals.get(path);
+    if (signal) {
+      const value = peek(this.mutator, path);
+      // Solid treats a function argument as an updater. Function-valued leaves are data.
+      signal[1](typeof value === 'function' ? () => value : value);
+    }
     this.onSignalUpdate?.(path);
   }
 
@@ -69,9 +71,9 @@ export class WakeEngine implements SolidStoreReactivity {
     for (const path of paths) this.updateSignal(path);
   }
 
-  /** Root-first ancestor-or-self paths of a normalized path (cached). Empty for invalid paths. */
+  /** Cached root-first ancestor-or-self paths, including paths in a root array. */
   private targetsOf(normalized: string): string[] {
-    return this.ancestorCache.get(normalized) ?? this.ancestorCache.set(normalized, enumerateAncestors(normalized).reverse());
+    return this.ancestorCache.get(normalized) ?? this.ancestorCache.set(normalized, getJsonAffectedPaths(normalized, 'branch'));
   }
 
   /** Root-first strict ancestors of `path`. */
@@ -84,7 +86,7 @@ export class WakeEngine implements SolidStoreReactivity {
   wakeSignalPath(path: string, mode: SolidWakeMode = 'grained'): void {
     const normalized = normalizePath(path);
     if (!normalized) return;
-    if (WAKE_MODE_BRANCH[mode]) this.updateAll(this.targetsOf(normalized));
+    if (WAKE_MODE_BRANCH[mode]) this.mutator.batch(() => this.updateAll(this.targetsOf(normalized)));
     else this.updateSignal(normalized);
   }
 
@@ -114,48 +116,59 @@ export class WakeEngine implements SolidStoreReactivity {
     if (this.branchSubs.size > 0) this.wakeBranchSubscribers([arrayPath, indexPath]);
   }
 
-  /** Wake for one mutation result (the hot path: a plain set/delete). */
-  wakeMutation(result: OwnedMutation): void {
-    if (result.splice) {
-      const { path, start } = result.splice;
-      this.updateAll(this.index.descendantsFromArrayIndex(path, start));
-      this.updateSignal(path);
-      this.updateAll(this.parentTargets(path));
-      if (path) this.updateSignal('');
-      if (this.branchSubs.size > 0) this.wakeBranchSubscribers([path]);
+  /** Avoid a batch and a deduplication set for a single existing primitive. */
+  wakeMutation(result: StoreMutation): void {
+    if (!this.wakesParents && !this.branchSubs.size && result.existed && !result.branchReplaced &&
+        !result.splice && result.changed.length === 1 && !result.inserted.length && !result.deleted.length) {
+      this.updateSignal(result.changed[0]!);
       return;
     }
-    if (result.replacedAt !== undefined) this.updateAll(this.index.descendantsOf(result.replacedAt));
-    else if (result.branchReplaced) this.updateAll(this.index.descendantsOf(result.path));
-    const { changed, inserted, deleted } = result;
-    const count = changed.length + inserted.length + deleted.length;
-    // One touched path (a set also lists a new key as inserted) needs no dedupe set.
-    if (count === 1 || (count === 2 && changed.length === 1 && changed[0] === inserted[0])) {
-      this.updateSignal((changed[0] ?? inserted[0] ?? deleted[0])!);
-    } else if (count > 0) {
-      this.updateAll(touchedPaths(result, new Set()));
-    }
-    if (this.wakesParents) this.updateAll(result.parents);
-    if (this.mutator.ownsSnapshots) this.updateSignal('');
-    if (this.branchSubs.size > 0) this.wakeBranchSubscribers([...changed, ...inserted, ...deleted, result.path]);
+    this.mutator.batch(() => this.flush([result]));
   }
 
-  /** Wake for a batch of results: every touched signal once, in first-seen order. */
-  wakeMutations(results: readonly JsonMutationResult[]): void {
+  wakeMutations(results: readonly StoreMutation[]): void {
     if (results.length === 1) return this.wakeMutation(results[0]!);
-    const branchPaths: string[] = [];
-    const exact = new Set<string>();
-    const parents = new Set<string>();
+    this.mutator.batch(() => this.flush(results));
+  }
+
+  /** Branch commits and structural edits can update several signals read by one effect.
+   * Collect the union before publishing so overlapping paths and subscriptions wake once. */
+  private flush(results: readonly StoreMutation[]): void {
+    const paths = new Set<string>();
+    const branches: string[] = [];
     for (const result of results) {
-      if (result.branchReplaced) branchPaths.push(result.path);
-      touchedPaths(result, exact);
-      if (this.wakesParents) for (const path of result.parents) parents.add(path);
+      if (result.splice) {
+        const { path, start } = result.splice;
+        paths.add(path);
+        for (const child of this.index.descendantsFromArrayIndex(path, start)) paths.add(child);
+        if (this.wakesParents) for (const parent of this.parentTargets(path)) paths.add(parent);
+      } else {
+        const replaced = result.replacedAt ?? (result.branchReplaced ? result.path : undefined);
+        if (replaced !== undefined) branches.push(replaced);
+        touchedPaths(result, paths);
+        if (this.wakesParents) {
+          for (const parent of result.parents) paths.add(parent);
+        } else if (result.inserted.length) {
+          // A deep insert can create a previously missing ancestor. Existing in-place
+          // parents keep their reference and should stay asleep in grained mode.
+          for (const parent of result.parents) {
+            const signal = this.signals.get(parent);
+            if (signal && untrack(signal[0]) !== peek(this.mutator, parent)) {
+              paths.add(parent);
+              branches.push(parent);
+            }
+          }
+        }
+      }
+      if (this.branchSubs.size) {
+        for (const ancestor of this.targetsOf(result.path)) {
+          if (this.branchSubs.has(ancestor)) paths.add(ancestor);
+        }
+      }
     }
-    this.updateAll(this.index.descendantsOfAny(branchPaths));
-    this.updateAll(exact);
-    this.updateAll(parents);
-    if (this.mutator.ownsSnapshots) this.updateSignal('');
-    if (this.branchSubs.size > 0) this.wakeBranchSubscribers(exact);
+    for (const child of this.index.descendantsOfAny(branches)) paths.add(child);
+    if (this.mutator.ownsSnapshots || this.branchSubs.has('')) paths.add('');
+    this.updateAll(paths);
   }
 
   // Ref-counted "interested in all descendants" registration of a branch.

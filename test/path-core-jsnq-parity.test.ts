@@ -1,16 +1,11 @@
 /**
- * Proves which path helpers may be delegated to @adsq/jsnq/data-engine here.
- *
- * Outcome recorded by this suite:
- *  - the reference setter below (the former local implementation)  ==  writeJsonPathValue   -> delegated
- *  - getBySegments guards forbidden segments locally and the installed @adsq/jsnq (>= 0.1.4)
- *    agrees. It stays local anyway: the peer range is ^0.1.0 and older jsnq releases performed
- *    no guard, so delegating would need a peer-floor bump.
+ * Check delegated writes against the former setter, and own-key traversal against
+ * inherited properties and sparse arrays. Both public wrappers use JSNQ 0.2.1.
  *
  * Run: bun --conditions browser test/path-core-jsnq-parity.test.ts
  */
 import { writeJsonPathValue, getJsonBySegments } from '@adsq/jsnq/core/data-engine';
-import { getBySegments, setByPath } from '../src/internal/path';
+import { ensurePathIn, getBySegments, pathExists, resolveParentAndKey, setByPath } from '../src/internal/path';
 
 /** Reference implementation of the former local setter (kept here as the oracle for the jsnq delegation). */
 function setByPathCore(obj: unknown, path: string, value: unknown, _options?: unknown): void {
@@ -63,15 +58,15 @@ for (const path of ['a.__proto__.x', 'constructor']) {
   ok(coreThrew && jsnqThrew, `both reject the forbidden path '${path}'`);
 }
 
-// --- getBySegments must keep its local guard ---------------------------------------
+// The public wrapper must preserve the engine guard.
 {
   const target = fixture();
   const forbidden = ['__proto__'];
   ok(
     getJsonBySegments(target, forbidden) === undefined,
-    'installed jsnq guards forbidden segments too, matching the local guard',
+    'JSNQ rejects forbidden segments',
   );
-  ok(getBySegments(target, forbidden) === undefined, 'getBySegments refuses forbidden segments locally');
+  ok(getBySegments(target, forbidden) === undefined, 'getBySegments preserves the guard');
 }
 
 // --- public wrappers still behave ---------------------------------------------------
@@ -86,6 +81,23 @@ for (const path of ['a.__proto__.x', 'constructor']) {
   ok(arrays.items[1]!.tags[0] === 'first', 'setByPath writes into arrays by numeric segment');
   setByPath(arrays, '', 'ignored');
   ok(shape(arrays.items[1]!.tags[0]) === '"first"', 'setByPath ignores an empty path');
+}
+
+{
+  const inherited = { bucket: { untouched: true } };
+  const target = Object.create(inherited);
+  ok(!pathExists(target, 'bucket'), 'inherited branches are absent');
+  ok(resolveParentAndKey(target, 'bucket.row').parent === undefined, 'cannot resolve an inherited parent');
+  ok(resolveParentAndKey(target, 'a.constructor').parent === undefined, 'rejects forbidden keys');
+  let threw = false;
+  try { ensurePathIn(target, ['created', '__proto__']); } catch { threw = true; }
+  ok(threw && !Object.hasOwn(target, 'created'), 'rejects the whole path before creating a prefix');
+  ensurePathIn(target, ['bucket', 'rows', '0']);
+  ok(shape(target) === '{"bucket":{"rows":[{}]}}', 'creates own branches and arrays');
+  ok(shape(inherited) === '{"bucket":{"untouched":true}}', 'leaves inherited containers unchanged');
+  const list = Array(2);
+  list[1] = undefined;
+  ok(!pathExists({ list }, 'list[0]') && pathExists({ list }, 'list.1'), 'a hole differs from an own undefined');
 }
 
 if (failures > 0) { console.error(`\n${failures} assertion(s) failed`); process.exit(1); }

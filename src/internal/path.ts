@@ -4,7 +4,8 @@
  * with store-specific semantics (pathExists, resolveParentAndKey, ensurePathIn, cloneJson).
  */
 import {
-  clearDotPathCaches, dotPathAncestors, dotPathParent, getJsonBySegments, isValidDotPath, isValidNormalizedDotPath,
+  clearDotPathCaches, dotPathAncestors, dotPathParent, getJsonBySegments,
+  isForbiddenSegment, isNumericSegment, isValidDotPath, isValidNormalizedDotPath,
   normalizeDotPath, resolveDependencyPath, splitDotPath, writeJsonPathValue,
 } from '@adsq/jsnq/data-engine';
 
@@ -16,12 +17,8 @@ interface ResolveVersionPathOptions {
   bumpNumericParent: boolean;
 }
 
-const NUMERIC_RE = /^\d+$/;
-const FORBIDDEN_PATH_RE = /(?:^|\.)(?:__proto__|prototype|constructor)(?:\.|$)/;
-
 const isTraversable = (value: unknown): value is Record<string, unknown> =>
   value != null && (typeof value === 'object' || typeof value === 'function');
-const isNumeric = (segment: string | undefined): boolean => !!segment && NUMERIC_RE.test(segment);
 
 export const clearPathCaches = clearDotPathCaches;
 export const normalizePath = normalizeDotPath;
@@ -69,15 +66,16 @@ export function setByPath(obj: unknown, path: string, value: unknown): void {
 export function pathExists(obj: unknown, path: string): boolean {
   if (!obj || typeof obj !== 'object' || !path) return false;
   const normalized = normalizeDotPath(path);
-  if (FORBIDDEN_PATH_RE.test(normalized)) return false;
   let current: unknown = obj;
-  for (const segment of normalized.split('.')) {
+  for (const segment of splitDotPath(normalized)) {
+    if (isForbiddenSegment(segment)) return false;
     if (current == null || typeof current !== 'object') return false;
-    if (Array.isArray(current) && isNumeric(segment)) {
-      if (Number(segment) >= current.length) return false;
-      current = current[Number(segment)];
+    if (Array.isArray(current) && isNumericSegment(segment)) {
+      const index = Number(segment);
+      if (index >= current.length || !Object.hasOwn(current, index)) return false;
+      current = current[index];
     } else {
-      if (!Object.prototype.hasOwnProperty.call(current, segment)) return false;
+      if (!Object.hasOwn(current, segment)) return false;
       current = (current as Record<string, unknown>)[segment];
     }
   }
@@ -89,9 +87,10 @@ export function resolveParentAndKey(obj: unknown, path: string): { parent: any; 
   const segments = [...splitPath(path)]; // a fresh array: callers own it
   if (segments.length === 0) return { parent: obj, key: null, segments };
   const key = segments[segments.length - 1]!;
+  if (segments.some(isForbiddenSegment)) return { parent: undefined, key, segments };
   let parent: unknown = obj;
   for (let i = 0; i < segments.length - 1; i++) {
-    if (!isTraversable(parent)) return { parent: undefined, key, segments };
+    if (!isTraversable(parent) || !Object.hasOwn(parent, segments[i]!)) return { parent: undefined, key, segments };
     parent = parent[segments[i]!];
   }
   return { parent, key, segments };
@@ -101,11 +100,14 @@ export const getParentSegments = (segments: PathSegments): PathSegments => (segm
 
 /** Creates the missing containers along `segments` (arrays before numeric segments) and returns the innermost. */
 export function ensurePathIn(target: unknown, segments: PathSegments): unknown {
+  if (segments.some(isForbiddenSegment)) throw new Error('Unsafe path segment');
   let current = target as Record<string, unknown>;
   for (let i = 0; i < segments.length; i++) {
     if (!isTraversable(current)) return target;
     const segment = segments[i]!;
-    if (!isTraversable(current[segment])) current[segment] = isNumeric(segments[i + 1]) ? [] : {};
+    if (!Object.hasOwn(current, segment) || !isTraversable(current[segment])) {
+      current[segment] = isNumericSegment(segments[i + 1]) ? [] : {};
+    }
     current = current[segment] as Record<string, unknown>;
   }
   return current;

@@ -1,6 +1,7 @@
 // Fluent ArrayChain over a narrow ArrayMutator (read + commit + batch). Queries use native methods on the
 // snapshot; mutations copy-on-write, batch and commit. Predicate-or-value sugar lives here only.
 
+import { arrayValue } from '../internal/state-values';
 
 export interface ArrayMutator {
   read(path: string): unknown;
@@ -39,23 +40,23 @@ export class ArrayChain<T = unknown> {
   private arr(): T[] { return readArr<T>(this.m, this.p); }
 
   // Mutations (chainable; native return values are swallowed)
-  push(...v: T[]): this { return v.length ? this.run(a => a.push(...v)) : this; }
-  unshift(...v: T[]): this { return v.length ? this.run(a => a.unshift(...v)) : this; }
+  push(...v: T[]): this { return v.length ? this.run(a => a.push(...v.map(arrayValue))) : this; }
+  unshift(...v: T[]): this { return v.length ? this.run(a => a.unshift(...v.map(arrayValue))) : this; }
   pop(): this { return this.run(a => a.pop()); }
   shift(): this { return this.run(a => a.shift()); }
   reverse(): this { return this.run(a => a.reverse()); }
   sort(fn?: (x: T, y: T) => number): this { return this.run(a => a.sort(fn)); }
-  splice(start: number, del = 0, ...items: T[]): this { return this.run(a => a.splice(start, del, ...items)); }
+  splice(start: number, del = 0, ...items: T[]): this { return this.run(a => a.splice(start, del, ...items.map(arrayValue))); }
 
   update(i: number, val: T): this {
     return this.run(a => {
-      if (!Number.isInteger(i) || i >= a.length) throw new Error(`Index ${i} out of bounds for ${this.p}`);
-      a[i] = val;
+      if (!Number.isInteger(i) || i < 0 || i >= a.length) throw new Error(`Index ${i} out of bounds for ${this.p}`);
+      a[i] = arrayValue(val);
     });
   }
   updateByFind(pred: T | Predicate<T>, val: T): this {
     const f = asPredicate(pred);
-    return this.run(a => { const i = a.findIndex(f); if (i !== -1) a[i] = val; });
+    return this.run(a => { const i = a.findIndex(f); if (i !== -1) a[i] = arrayValue(val); });
   }
   delete(pred: T | Predicate<T>): this {
     const f = asPredicate(pred);
@@ -92,7 +93,7 @@ class FilteredArrayChain<T> extends ArrayChain<T> {
       let matchCount = 0;
       for (let idx = 0; idx < a.length; idx++) {
         if (!matches(a[idx]!, idx, a)) continue;
-        if (matchCount++ === i) { a[idx] = val; break; }
+        if (matchCount++ === i) { a[idx] = arrayValue(val); break; }
       }
     });
     return this;

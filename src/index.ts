@@ -3,7 +3,7 @@
  * reactivity layer. See README.md for the public API, contracts and architecture overview.
  */
 
-export { SolidStore, createSolidStore } from './core/SolidStore';
+export { SolidStore, createSolidStore, createStore } from './core/SolidStore';
 export { useSolidStore, waitForStore } from './core/registry';
 export { onSolidDevAction } from './core/dev-service';
 export type { WaitForStoreOptions } from './core/registry';

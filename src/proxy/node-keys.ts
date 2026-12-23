@@ -6,6 +6,7 @@ import { ARRAY_EXTRA_MUTATION_METHODS, ARRAY_EXTRA_QUERY_METHODS, ARRAY_METHODS,
 import { createProjectionObservable, subscription, type ProjectionObservableOptions } from '../core/rx-interop';
 import { isBranch } from '../internal/util';
 import { draftView } from './draft';
+import { dispatchArray, peek } from './write';
 import type { NodeMethod, ProxyContext } from './types';
 
 /** The slice of a node handler the key tables read. */
@@ -14,7 +15,7 @@ export interface ProxyNode {
   readonly path: string;
   /** The node's signal accessor. */
   readonly read: () => unknown;
-  /** Path handed to the store on dispatch: the normalized node path, or '' for the root and for invalid paths. */
+  /** Normalized node path, or '' for the root. */
   readonly dispatchPath: string;
   /** Per-node method cache: builds `key`'s method once, so `store.a.push === store.a.push`. */
   method(key: string, build: MethodBuilder): NodeMethod;
@@ -63,11 +64,10 @@ const buildRootDispatch: MethodBuilder = (node, method) => {
 
 const buildArrayMethod: MethodBuilder = (node, method) => {
   const { path, read } = node;
-  const { mutator, surface } = node.ctx;
-  const value = mutator.ownsSnapshots && isMutationMethod(method) ? () => mutator.peek!(path) : read;
+  // Calling a mutator from an effect must not subscribe that effect to the array.
+  const mutation = isMutationMethod(method);
   return (...args) => {
-    mutator.emitDevAction({ type: 'ARRAY_DISPATCH', payload: { path, method, args } });
-    const result = surface.arrayOp?.call(mutator, path, method, args, value());
+    const result = dispatchArray(node.ctx, path, method, args, mutation ? undefined : read());
     // Native chainable methods return their receiver. Returning the raw array
     // here lets a subsequent push bypass the signal graph.
     return RETURNS_SELF.has(method) && Array.isArray(result) ? node.ctx.factory(path) : result;
@@ -91,7 +91,7 @@ const buildSubscribe: MethodBuilder = ({ ctx: { engine }, path, read }) =>
 // The rest of Array.prototype: an array method only while the node holds an array (the check is an
 // untracked raw read), otherwise the key stays an ordinary data key.
 const arrayOnly: KeyResolver = (node, key) =>
-  Array.isArray(node.ctx.mutator.ownsSnapshots ? node.ctx.mutator.peek!(node.path) : node.ctx.mutator.read(node.path)) ? node.method(key, buildArrayMethod) : NOT_RESERVED;
+  Array.isArray(peek(node.ctx.mutator, node.path)) ? node.method(key, buildArrayMethod) : NOT_RESERVED;
 
 const accessor: KeyResolver = (node) => node.read;
 
@@ -102,7 +102,7 @@ const hasOwn = Object.prototype.hasOwnProperty;
 const dataFirst = (keys: KeyTable): KeyTable => Object.fromEntries(Object.entries(keys).map(([name, resolve]) => [
   name,
   name.startsWith('$') ? resolve : (node: ProxyNode, key: string) => {
-    const value = node.ctx.mutator.read(node.path);
+    const value = peek(node.ctx.mutator, node.path);
     return isBranch(value) && !Array.isArray(value) && hasOwn.call(value, key) ? NOT_RESERVED : resolve!(node, key);
   },
 ]));
@@ -113,6 +113,8 @@ export const NODE_KEYS = table(
   names([...ARRAY_EXTRA_QUERY_METHODS, ...ARRAY_EXTRA_MUTATION_METHODS], arrayOnly),
   dataFirst(names(Object.keys(DISPATCH_ALIAS), cached(buildDispatch))),
   {
+    // Promise resolution probes then. Synthesizing a callable path would hang await.
+    then: () => undefined,
     $subscribe: cached(buildSubscribe),
     $draft: (node) => draftView(node.ctx, node.path), // untracked plain-JSON write view rooted here
     $val: (node) => node.read(),

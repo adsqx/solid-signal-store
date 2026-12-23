@@ -28,7 +28,7 @@ export interface JsnqHost {
   read(path: string): unknown;
   batch<T>(fn: () => T): T;
   /** Whole-branch commit (root aware). */
-  commitBranch(path: string, value: unknown): void;
+  commit(path: string, value: unknown): void;
 }
 
 type BridgeMethod = 'applyPipelineMutation' | 'createPipeline';
@@ -84,7 +84,7 @@ export function mutate(host: JsnqHost, p: string, ops: readonly unknown[]): unkn
       } else {
         result = bridge.applyPipelineMutation(ops, current, options);
       }
-      if (hasMutationOps || result !== current) host.commitBranch(p, result);
+      if (hasMutationOps || result !== current) host.commit(p, result);
     }, () => undefined)
   );
   return result;
@@ -207,7 +207,7 @@ export function commitRoot(host: JsnqHost, next: unknown): void {
       const previous = curr[k];
       if (!Object.prototype.hasOwnProperty.call(n, k)) {
         if (existed && !host.replaceRoot) delete curr[k];
-        mutations.push(deleteResult(k, previous, existed, false));
+        mutations.push(deleteResult(k, previous, existed));
         host.emitDevAction({ type: 'DELETE', payload: { path: k } });
       } else {
         if (!host.replaceRoot) curr[k] = n[k];
@@ -215,6 +215,8 @@ export function commitRoot(host: JsnqHost, next: unknown): void {
         host.emitDevAction({ type: 'SET_VALUE', payload: { path: k, value: n[k] } });
       }
     }
+    if (!host.replaceRoot && Array.isArray(curr) && Array.isArray(n)) curr.length = n.length;
+    mutations.push(touchResult(''));
     host.wake(mutations);
   });
 }

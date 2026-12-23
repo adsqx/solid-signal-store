@@ -1,5 +1,6 @@
 import type { JsonMutationResult } from '@adsq/jsnq/data-engine';
-import type { Draft as JsonDraft } from '@adsq/jsnq/core/types';
+import type { Draft as JsonDraft, PathValue } from '@adsq/jsnq/core/types';
+import type { ArrayChain } from '../array/array-chain';
 import type { SolidWakeMode } from '../proxy/types';
 import type { ProxyMetrics, SolidDevtoolsAdapter } from './dev-service';
 import type { SolidJsnqBridge } from '../jsnq/solid-pipeline-bridge';
@@ -37,8 +38,13 @@ export type StoreLiveQuery<T> = (() => T) & {
   dispose(): void;
 };
 
-/** Deep-mutable plain data type: strips `readonly`, recurses into objects and arrays; functions and primitives as is. */
+/** Mutable JSON view preserving tuple positions, optional fields and discriminated unions. */
 export type Draft<T> = JsonDraft<T>;
+
+type NormalizeIndices<P extends string> =
+  P extends `${infer A}[${infer I}]${infer Tail}` ? NormalizeIndices<`${A}.${I}${Tail}`> : P;
+export type ArrayItem<T, P extends string> =
+  NonNullable<PathValue<T, NormalizeIndices<P>>> extends readonly (infer U)[] ? U : unknown;
 
 export type StoreLeaf<T> = (() => T) & {
   readonly $val: T;
@@ -55,35 +61,23 @@ export type StoreLeaf<T> = (() => T) & {
   $liveQueryOne(...ops: unknown[]): StoreLiveQuery<unknown>;
   $mutate(...ops: unknown[]): unknown;
   $pipe(...ops: unknown[]): unknown;
-  $array(): unknown;
+  $array(): ArrayChain<T extends readonly (infer U)[] ? U : unknown>;
 };
 
-type ArrayGuard<T,S extends T> = (item:T,index:number,array:T[]) => item is S;
-type ArrayMethods<T> = {
+// Use the runtime library's native overloads for array reads, including guards, reduce,
+// iteration helpers and the copying methods when supported by the consumer's ES target.
+type ArrayReads = Exclude<Extract<keyof readonly unknown[], string>, 'length' | 'toString'>;
+type ArrayMethods<T> = Pick<T[], ArrayReads | 'push' | 'pop' | 'shift' | 'unshift'> & {
   readonly length: number;
-  [index: number]: SolidStoreProxy<T>;
-  push(...items: T[]): number;
-  pop(): T | undefined;
-  shift(): T | undefined;
-  unshift(...items: T[]): number;
+  readonly [index: number]: SolidStoreProxy<T>;
   splice(start: number, deleteCount?: number, ...items: T[]): T[];
   sort(compareFn?: (a: T, b: T) => number): SolidStoreProxy<T[]>;
   reverse(): SolidStoreProxy<T[]>;
-  fill(value:T, start?:number, end?:number): SolidStoreProxy<T[]>;
-  copyWithin(target:number, start:number, end?:number): SolidStoreProxy<T[]>;
-  find<S extends T>(predicate:ArrayGuard<T,S>): S | undefined;
-  find(predicate: (item: T, index: number, array: T[]) => boolean): T | undefined;
-  findIndex(predicate: (item: T, index: number, array: T[]) => boolean): number;
-  filter<S extends T>(predicate:ArrayGuard<T,S>): S[];
-  filter(predicate: (item: T, index: number, array: T[]) => boolean): T[];
-  map<R>(callback: (item: T, index: number, array: T[]) => R): R[];
-  some(predicate: (item: T, index: number, array: T[]) => boolean): boolean;
-  every(predicate: (item: T, index: number, array: T[]) => boolean): boolean;
-  includes(value: T): boolean;
-  indexOf(value: T): number;
+  fill(value: T, start?: number, end?: number): SolidStoreProxy<T[]>;
+  copyWithin(target: number, start: number, end?: number): SolidStoreProxy<T[]>;
   mutate(...ops: unknown[]): unknown;
   pipe(...ops: unknown[]): unknown;
-  array(): unknown;
+  array(): ArrayChain<T>;
 };
 
 export type StoreArray<T> = StoreLeaf<T[]> & ArrayMethods<T>;
@@ -97,7 +91,7 @@ export type SolidStoreProxy<T> =
     : T extends readonly unknown[]
       ? ArrayProxy<T>
       : StoreLeaf<T> & {
-          [K in keyof T]: SolidStoreProxy<T[K]>;
+          [K in keyof T as K extends 'then' ? never : K]: SolidStoreProxy<T[K]>;
         };
 
 /**

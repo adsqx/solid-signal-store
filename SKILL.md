@@ -1,6 +1,6 @@
 ---
 name: solid-signal-store
-description: Use @adsq/solid-signal-store to build SolidJS state as a callable nested proxy — reads like store.user.name(), writes like store.user.name = 'Ada', with fine-grained per-path wake and JSNQ queries over arrays. Use when writing or reviewing Solid components, JSX, or stores in a project that depends on @adsq/solid-signal-store, and when building live-editing UIs such as slider-driven design tools.
+description: Use @adsq/solid-signal-store to build SolidJS state as a callable nested proxy — reads like store.user.name(), writes like api.state.user.name = 'Ada', with fine-grained per-path wake and JSNQ queries over arrays. Use when writing or reviewing Solid components, JSX, or stores in a project that depends on @adsq/solid-signal-store, and when building live-editing UIs such as slider-driven design tools.
 ---
 
 # @adsq/solid-signal-store
@@ -34,7 +34,7 @@ const [name] = createSignal(store.user.name());
 // RIGHT — derives from the store on every read
 const greeting = createRoot(() => createMemo(() => `Hello ${store.user.name()}`));
 
-store.$draft.user.name = 'Ada';
+api.state.user.name = 'Ada';
 name();                    // => 'Ann'
 greeting();                // => 'Hello Ada'
 ```
@@ -69,12 +69,10 @@ export const api = createSolidStore<State>({
   services: [{ name: 'api', rps: 120 }],
 }, 'app');
 
-export const store = api.store;                  // reads: store.user.name()
-                                                 // typed writes: store.$draft.user.name = 'Ada'
+export const { store, state } = api;   // store.user.name() and state.user.name = 'Ada'
 ```
 
-Use a `type` alias for the state (an `interface` does not satisfy the
-`Record<string, unknown>` constraint). Store names are global: creating a store under a name
+Both interfaces and type aliases work. Store names are global: creating a store under a name
 that is already registered **destroys the previous store**, so keep names unique.
 
 When a module owns the `api`/`store` reference, use it directly. `waitForStore` is only for
@@ -96,25 +94,22 @@ const same = useSolidStore('app'); // synchronous; throws when missing
 <!-- check: prelude -->
 ```ts
 store.user.name();                                     // => 'Ann'
-store.$draft.user.name = 'Ada';
-store.$draft.dashboard.tiles = store.dashboard.tiles() + 1;
-store.$draft.user.tags.push('maintainer');
+api.state.user.name = 'Ada';
+api.state.dashboard.tiles = store.dashboard.tiles() + 1;
+api.state.user.tags.push('maintainer');
 store.user.tags.pop();                                 // => 'maintainer'
-store.$draft.user.preferences.theme = 'dark';                 // dynamic key under an index signature
+api.state.user.preferences.theme = 'dark';                 // dynamic key under an index signature
 store.user.preferences.theme();                        // => 'dark'
-store.$draft.user.preferences.theme = undefined;              // assigning undefined deletes the key
+api.state.user.preferences.theme = undefined;              // assigning undefined deletes the key
 store.dashboard.tiles();                               // => 13
 ```
 
-**TypeScript rejects `store.user.name = 'Ada'`** on a typed store (the property type is the
-accessor). In JavaScript, or on an `any`-typed store, direct assignment works. In typed code
-write through **`store.$draft`** (also `api.draft`): a view typed as your plain data
-(`Draft<State>`), so `store.$draft.user.name = 'Ada'` typechecks like plain JSON and still
-goes through the store (same precise wake). Its reads are untracked snapshots, so keep
-reactive reads on `store.user.name()`. Arrays: `store.$draft.user.tags.push(...)`;
-`store.$draft.services.find((s) => s.name === 'api')!.rps = 1` writes through. Or use
-`api.setValue('user.name', 'Ada')`. Declare optional fields or an index signature when a key
-is not in the initial state.
+Use **`api.state` for typed edits** and **`api.store` for reactive reads**. A typed
+`store.user.name` is a callable accessor, so TypeScript rejects replacing it with a string.
+`api.state.user.name = 'Ada'` writes to the same path. `api.state` reads are untracked.
+Array elements remain writable through methods like `api.state.services.find(...)`.
+`api.draft` and `store.$draft` alias `api.state`. Declare optional fields or an index
+signature for data that can appear later.
 
 Reads return the store's own objects, not copies: never mutate the result of `store.user()`.
 
@@ -143,7 +138,7 @@ export function Dashboard() {
 
       <span>{store.history.length} samples</span>
 
-      <button onClick={() => { store.$draft.dashboard.tiles = store.dashboard.tiles() + 1; }}>
+      <button onClick={() => { api.state.dashboard.tiles = store.dashboard.tiles() + 1; }}>
         Add tile
       </button>
     </>
@@ -174,9 +169,9 @@ that reads `store.user()` is not woken by `store.user.name = ...`. Read the leav
 
 <!-- check: prelude -->
 ```ts
-api.batch(() => {
-  store.$draft.user.name = 'Ada';
-  store.$draft.dashboard.tiles = 16;
+api.batch(state => {
+  state.user.name = 'Ada';
+  state.dashboard.tiles = 16;
 });
 
 api.wakeUp('grained');              // default mode for subsequent writes
@@ -201,11 +196,10 @@ item, and leaf; deep or structural mutations fall back to a branch commit.
 
 ## Arrays
 
-Proxied array methods: `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`
-(mutating) and `filter`, `map`, `find`, `findIndex`, `some`, `every`, `includes`,
-`indexOf`, `length` (reading). Anything else (`reduce`, `forEach`, `slice`) is **not**
-proxied and silently return the wrong value: call the array first,
-`store.list().reduce(...)`. `store.list.array()` (or
+Array nodes support native queries including `reduce`, `forEach`, `slice` and `map`.
+Read `store.list.length` as a property. Mutations including `fill` and `copyWithin`
+go through the store. Direct index deletion splices the array and updates shifted paths.
+`store.list.array()` (or
 `api.array('list')`) returns a chainable copy-and-commit helper with `update(i, v)`,
 `updateByFind`, `delete`, `deleteByIndex`, and predicate-or-value lookups.
 
@@ -266,7 +260,7 @@ api.destroy(); // idempotent; clears caches, subscriptions, and the devtools ada
 
 ## Pitfalls that are easy to hit
 
-- Do not use a state key named `toJSON`, `valueOf`, `toString`, or one that starts with `$`:
+- Do not use a state key named `toJSON`, `valueOf`, `then`, `toString`, or one that starts with `$`:
   property access on those names reaches the API, not your data.
 - A key named like an operation (`length`, `filter`, `sort`, `query`, `select`, ..., and at the
   root `batch`, `setValue`, `readStore`, `deleteValue`, `wakeUp`) is data only while the object
@@ -282,7 +276,7 @@ api.destroy(); // idempotent; clears caches, subscriptions, and the devtools ada
 - Create stores once at module scope with a unique name.
 - Call leaves (`path()`), do not call loop items (`item.field`); bind changing item fields
   through the index (`store.list[i()].field()`).
-- In TypeScript use `store.$draft` for typed writes (its reads do not subscribe; reactive reads stay `store.x()`), or `api.setValue`.
+- In TypeScript use `api.state` for typed writes (its reads do not subscribe; reactive reads stay `store.x()`), or `api.setValue`.
 - Import `@adsq/solid-signal-store/jsnq` once before using `mutate` / `$query`.
 - Reach for `api.batch()` only when several writes must land as one update.
 - Dispose live queries and subscriptions you create; use `onCleanup` in components.

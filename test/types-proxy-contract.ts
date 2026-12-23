@@ -81,3 +81,44 @@ const count: number = ledger.slots[1]();
 const badSlot: number = ledger.slots[0]();
 // @ts-expect-error reading a readonly array must not expose a mutable array
 ledger.items().push({type:'wire',iban:'x'});
+
+// api.state is writable plain JSON with the same shape as the model.
+api.state.user.name = 'Grace';
+api.state.user.posts.find((post) => post.title === 'Hello')!.tags.push('solid');
+const result: number = api.batch(state => {
+  state.user.posts[0].title = 'Hi';
+  return state.user.posts.length;
+});
+const legacyResult: string = api.batch(() => store.user.name());
+// @ts-expect-error a writable string is still a string
+api.state.user.name = 7;
+// @ts-expect-error unknown nested fields are rejected
+api.batch(state => { state.user.posts[0].oops = true; });
+// @ts-expect-error callable readers cannot be overwritten with plain values
+store.user.name = 'bad';
+
+type Options = { readonly tuple: readonly [name: string, count: number]; note?: string };
+const options = createSolidStore<Options>({ tuple: ['rows', 1] }, 'options');
+options.state.tuple[1]++;
+options.state.note = 'hello';
+delete options.state.note;
+// @ts-expect-error tuple indices retain their individual types
+options.state.tuple[0] = 2;
+// @ts-expect-error tuple bounds are preserved
+options.state.tuple[2] = 3;
+// @ts-expect-error tuple length is not widened to number
+options.state.tuple.length = 4;
+const prefix: string = store.user.posts.reduce((acc, post) => acc + post.title, '');
+const last: Post | undefined = store.user.posts.at(-1);
+const many: string[] = store.user.posts.flatMap(post => post.tags);
+store.user.posts.array().update(0, { title: prefix, tags: many });
+const hit: Post | undefined = api.array('user.posts').find(post => post.tags.length > 0);
+// @ts-expect-error a typed array chain requires the full model
+api.array('user.posts').push({ title: 'No tags' });
+// @ts-expect-error bracketed path infers the string element type
+api.array('user.posts[0].tags').push(1);
+
+const protocolKeys = createSolidStore({ then: 1 }, 'then-data');
+protocolKeys.state.then++;
+// @ts-expect-error callable nodes omit then to avoid Promise assimilation
+protocolKeys.store.then();

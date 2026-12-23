@@ -1,6 +1,7 @@
 // Array method classification, the pure mutation table and the store-level dispatch
 // (SolidStore.arrayOp / SolidStore.query); the proxy's method routing reads the same sets.
 import { jsonSpliceStart } from '@adsq/jsnq/data-engine';
+import { arrayValue } from '../internal/state-values';
 import { isBranch, ownValue } from '../internal/util';
 import type { SolidStoreReactivity } from '../core/types';
 
@@ -69,7 +70,7 @@ export function applyArrayMutation(arr: unknown[], method: string, args: readonl
 /** What the array dispatch needs from the store that owns it (`commit` + `batch` also feed the fluent chain). */
 export interface ArrayOpHost {
   read(path: string): unknown;
-  /** Writes the array (data + wake); a no-op for the root path. */
+  /** Writes the array and wakes consumers, including root arrays. */
   commit(path: string, value: unknown): void;
   batch<T>(fn: () => T): T;
   /** Data-only write, no wake. */
@@ -120,7 +121,7 @@ const FAST_OPS = new Map<string, FastOp>([
   // Precise splice (opt-in): copy-on-write data write, then wake only signals at index >= start.
   // shift/unshift/reverse/sort touch index 0 (no prefix to skip) and keep the branch path.
   ['splice', (host, path, cur, args) => {
-    if (!host.preciseSplice || host.wakeParents) return NOT_HANDLED;
+    if (!path || !host.preciseSplice || host.wakeParents) return NOT_HANDLED;
     // Normalize exactly as splice: a fractional start must not skip the first changed signal.
     const input = args[0];
     // For object starts let the common native path do the conversion exactly once.
@@ -140,8 +141,13 @@ export function arrayOp(host: ArrayOpHost, path: string, method: string, rawArgs
   const cur = Array.isArray(current) ? current : host.read(path);
   if (!Array.isArray(cur)) return undefined;
   if (!isMutationMethod(method)) return runArrayQuery(cur, method, rawArgs);
-  // Item arguments are stored by reference, as with native arrays and in the Angular store.
-  const args = rawArgs;
+  // Only live state views require detaching. Leave ordinary array arguments by reference.
+  let detached: unknown[] | undefined;
+  for (let i = 0; i < rawArgs.length; i++) {
+    const item = arrayValue(rawArgs[i]);
+    if (item !== rawArgs[i]) (detached ??= [...rawArgs])[i] = item;
+  }
+  const args = detached ?? rawArgs;
 
   const fastOp = FAST_OPS.get(method);
   if (fastOp) {
