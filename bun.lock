@@ -5,7 +5,7 @@
     "": {
       "name": "solidstore",
       "devDependencies": {
-        "@adsq/jsnq": "^0.2.1",
+        "@adsq/jsnq": "git+https://github.com/adsqx/jsnq.git#45ab83de1b8fdb9d8f2fc75d1db2367f9fa70a38",
         "@playwright/test": "^1.60.0",
         "solid-js": "1.9.14",
         "tsx": "^4.0.0",
@@ -17,8 +17,11 @@
       },
     },
   },
+  "trustedDependencies": [
+    "@adsq/jsnq",
+  ],
   "packages": {
-    "@adsq/jsnq": ["@adsq/jsnq@0.2.1", "", {}, "sha512-3tEcMnD4lsmYI2amv6hb1a8rFQO2x1pbucqsnIpMZwW5Pa6w6a/n6cVmGamzZICcc0rd2SS7poe3Ol8RoTxXYg=="],
+    "@adsq/jsnq": ["@adsq/jsnq@github:adsqx/jsnq#45ab83d", { "hasInstallScript": true }, "adsqx-jsnq-45ab83d", "sha512-PT1Vh+bMdl1O9m17pKifiI1iBhfmSgYE2i8fjSOYAaWN+ZhxfL0ew/mQt1N9bbYaebmV6V5B4Mt+rg11QESJCw=="],
 
     "@esbuild/aix-ppc64": ["@esbuild/aix-ppc64@0.28.1", "", { "os": "aix", "cpu": "ppc64" }, "sha512-Svl7tq8k/08+p6CXPpRjQ1fKX+1odH/BQbb48fV6fj3CWHhsoIOoY87w1oHXm0qEpkIK3ZfVgp0hed3XBXzXMQ=="],
 

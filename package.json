@@ -82,12 +82,13 @@
     "solid-js": ">=1.8.0 <2.0.0",
     "@adsq/jsnq": "^0.2.1"
   },
+  "trustedDependencies": ["@adsq/jsnq"],
   "devDependencies": {
     "@playwright/test": "^1.60.0",
     "solid-js": "1.9.14",
     "tsx": "^4.0.0",
     "typescript": "^5.4.0",
-    "@adsq/jsnq": "^0.2.1"
+    "@adsq/jsnq": "git+https://github.com/adsqx/jsnq.git#45ab83de1b8fdb9d8f2fc75d1db2367f9fa70a38"
   },
   "keywords": [
     "solid",
