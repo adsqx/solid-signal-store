@@ -1,14 +1,12 @@
 // The Proxy traps of one node: reads try the child cache, then the key tables, then build the child
 // proxy; writes and deletes go through the store mutator and wake the touched signals.
 
-import { getParentPath, isValidPath } from '../internal/path';
-import { isBranch, ownValue } from '../internal/util';
+import { normalizePath } from '../internal/path';
+import { childPath, writeNode } from './write';
 import type { NodeMethod, ProxyContext } from './types';
 import { NODE_KEYS, NOT_RESERVED, ROOT_KEYS, type KeyTable, type ProxyNode } from './node-keys';
 
 const MAX_CHILD_CACHE_SIZE = 256;
-
-const childPath = (parent: string, key: string): string => (parent ? `${parent}.${key}` : key);
 
 function symbolProperty(k: symbol, read: () => unknown): unknown {
   if (k === Symbol.toPrimitive) {
@@ -40,8 +38,8 @@ export class NodeHandler implements ProxyHandler<object>, ProxyNode {
   }
 
   get dispatchPath(): string {
-    // Dispatch is keyed off the parent of `<path>.mutate`: null (root or invalid path) means the root.
-    return (this.target ??= getParentPath(childPath(this.path, 'mutate')) ?? '');
+    // A numeric root or a key with a dash still identifies its own JSNQ branch.
+    return (this.target ??= normalizePath(this.path));
   }
 
   method(key: string, build: (node: ProxyNode, key: string) => NodeMethod): NodeMethod {
@@ -71,34 +69,30 @@ export class NodeHandler implements ProxyHandler<object>, ProxyNode {
     return child;
   }
 
-  set(_: object, k: string | symbol, v: unknown): boolean {
-    if (typeof k === 'symbol') return false;
-    const { mutator, engine, opts } = this.ctx;
-    const tp = childPath(this.path, k);
-    if (v === undefined && opts.strictDeleteUndefined) throw new Error(`strict: set undefined ${tp}`);
-    if (opts.strictInvalidPath && !isValidPath(tp)) throw new Error(`strict: invalid path ${tp}`);
-
-    if (v === undefined) mutator.batch(() => engine.wakeMutation(mutator.delete(tp)));
-    // A lone primitive leaf dirties a single signal, so it needs no batch.
-    else if (!isBranch(v) && !mutator._wakeParentsOnChange) engine.wakeMutation(mutator.write(tp, v));
-    else {
-      const owned = ownValue(v); // store a copy, never the caller's (or the store's own) object
-      mutator.batch(() => engine.wakeMutation(mutator.write(tp, owned)));
-    }
-
-    mutator.emitDevAction({ type: 'SET_VALUE', payload: { path: tp, value: v } });
-    return true;
+  set(_: object, key: string | symbol, value: unknown): boolean {
+    return writeNode(this.ctx, this.path, key, value);
   }
 
-  deleteProperty(_: object, k: string | symbol): boolean {
-    if (typeof k === 'symbol') return false;
-    const { mutator, engine, opts } = this.ctx;
-    const tp = childPath(this.path, k);
-    if (opts.strictDeleteUndefined) throw new Error(`strict: delete ${tp}`);
-    if (opts.strictInvalidPath && !isValidPath(tp)) throw new Error(`strict: invalid path ${tp}`);
-
-    mutator.batch(() => engine.wakeMutation(mutator.delete(tp)));
-    mutator.emitDevAction({ type: 'DELETE', payload: { path: tp } });
-    return true;
+  deleteProperty(_: object, key: string | symbol): boolean {
+    return writeNode(this.ctx, this.path, key, undefined, true);
   }
+
+  // Virtual non-enumerable accessors keep reflective callers working without installing
+  // two property descriptors and an extra closure on every newly visited function.
+  has(target: object, key: string | symbol): boolean {
+    return key === '$val' || key === '$signal' || Reflect.has(target, key);
+  }
+
+  ownKeys(target: object): (string | symbol)[] {
+    return [...Reflect.ownKeys(target), '$val', '$signal'];
+  }
+
+  getOwnPropertyDescriptor(target: object, key: string | symbol): PropertyDescriptor | undefined {
+    if (key === '$val') return { get: this.read, configurable: true };
+    if (key === '$signal') return { get: () => this.read, configurable: true };
+    return Reflect.getOwnPropertyDescriptor(target, key);
+  }
+
+  defineProperty(): boolean { return false; }
+  preventExtensions(): boolean { return false; }
 }

@@ -5,13 +5,13 @@
  * Layout
  *   1. Stores      two named stores: `app` (Store + Design views) and `dashboard`.
  *   2. StoreView   board of 160 cells, wake-mode + batch toggles, JSNQ mutation, dynamic key.
- *   3. DesignView  sliders/inputs writing straight into store.design.componentA.*.
+ *   3. DesignView  sliders/inputs writing straight into state.design.componentA.*.
  *   4. DashboardView  metrics, history and services of the separately named store.
  *   5. App         tab switcher and the timer that feeds the dashboard store.
  *
  * Conventions used throughout (see the root README, "In Solid Components"):
  *   - a leaf is called to read it:           store.board.leftClicks()
- *   - a write is a plain assignment:         store.board.leftClicks = n
+ *   - a write is a plain assignment:         state.board.leftClicks = n
  *   - list items are plain snapshots, so a field that changes over time is read through its
  *     index:                                 store.board.rows[r].cells[c].value()
  */
@@ -71,7 +71,7 @@ const appApi = createSolidStore({
       title: 'Adaptive AI workspace',
     },
   },
-  runtime: {} as Record<string, unknown>,
+  runtime: {} as Record<string, string>,
 }, 'app', { preciseMutationWake: true });
 
 const dashboardApi = createSolidStore({
@@ -84,11 +84,9 @@ const dashboardApi = createSolidStore({
   history: [42, 48, 44, 56, 61, 58, 68, 72, 69, 77, 74, 82],
 }, 'dashboard');
 
-// The stores are used through an untyped view so event handlers can assign directly
-// (`cell.value = ...`). On a typed store direct assignment is a type error; typed code assigns
-// through `api.setValue(path, value)` or a cast write view (see the README, "TypeScript").
-const store = appApi.store as any;
-const dashboard = dashboardApi.store as any;
+// Keep subscriptions in JSX and use ordinary, typed JSON in event handlers.
+const { store, state } = appApi;
+const dashboard = dashboardApi.store;
 
 // ---------------------------------------------------------------------------------------------
 // Store view: fine-grained board, wake modes, batching, JSNQ, dynamic keys
@@ -110,30 +108,30 @@ function StoreView() {
 
   const leftClick = (row: number, column: number) => {
     runBoardMutation(() => {
-      const cell = store.board.rows[row].cells[column];
-      cell.value = cell.value() + 1;
-      cell.clicks = cell.clicks() + 1;
+      const cell = state.board.rows[row].cells[column];
+      cell.value++;
+      cell.clicks++;
       cell.meta.changedAt = Date.now();
-      store.board.leftClicks = store.board.leftClicks() + 1;
-      store.board.lastCell = cell.id();
+      state.board.leftClicks++;
+      state.board.lastCell = cell.id;
     });
   };
 
   const rightClick = (event: MouseEvent, row: number, column: number) => {
     event.preventDefault();
     runBoardMutation(() => {
-      const cell = store.board.rows[row].cells[column];
-      const next = (colors.indexOf(cell.color()) + 1) % colors.length;
+      const cell = state.board.rows[row].cells[column];
+      const next = (colors.indexOf(cell.color) + 1) % colors.length;
       cell.color = colors[next];
       cell.meta.changedAt = Date.now();
-      store.board.rightClicks = store.board.rightClicks() + 1;
-      store.board.lastCell = cell.id();
+      state.board.rightClicks++;
+      state.board.lastCell = cell.id;
     });
   };
 
   // 'grained' wakes the exact written path; 'container' also wakes its parents.
   const setWakeMode = (mode: WakeMode) => {
-    store.board.wakeMode = mode;
+    state.board.wakeMode = mode;
     appApi.wakeUp(mode);
     log(`wake mode: ${mode}`);
   };
@@ -149,15 +147,15 @@ function StoreView() {
 
   // `runtime` starts as `{}`; `lastAction` is created on first assignment.
   const addDynamicKey = () => {
-    store.runtime.lastAction = `dynamic-${Date.now()}`;
+    state.runtime.lastAction = `dynamic-${Date.now()}`;
     log(`runtime.lastAction = ${store.runtime.lastAction()}`);
   };
 
   const resetBoard = () => runBoardMutation(() => {
-    store.board.rows = makeBoard();
-    store.board.leftClicks = 0;
-    store.board.rightClicks = 0;
-    store.board.lastCell = '';
+    state.board.rows = makeBoard();
+    state.board.leftClicks = 0;
+    state.board.rightClicks = 0;
+    state.board.lastCell = '';
   });
 
   // Devtools events of the `app` store (enabled in App) feed the "Runtime events" panel.
@@ -180,7 +178,7 @@ function StoreView() {
       </header>
 
       <div class="toolbar">
-        <label class="toggle"><input type="checkbox" checked={store.board.batch()} onChange={(event) => store.board.batch = event.currentTarget.checked} /><span>Batch</span></label>
+        <label class="toggle"><input type="checkbox" checked={store.board.batch()} onChange={(event) => state.board.batch = event.currentTarget.checked} /><span>Batch</span></label>
         <label>Wake
           <select value={store.board.wakeMode()} onInput={(event) => setWakeMode(event.currentTarget.value as WakeMode)}>
             <option value="grained">grained</option>
@@ -190,13 +188,13 @@ function StoreView() {
         <button type="button" onClick={mutateActiveUsers}>Mutate active users</button>
         <button type="button" onClick={addDynamicKey}>Add dynamic key</button>
         <button type="button" onClick={resetBoard}>Reset board</button>
-        <code>store.board.rows[row].cells[col].value = value</code>
+        <code>state.board.rows[row].cells[col].value = value</code>
       </div>
 
       <div class="board-layout">
         <div class="board" data-testid="solid-store-board">
-          <For each={rows()}>{(row: any, rowIndex) =>
-            <For each={row.cells}>{(_cell: any, columnIndex) =>
+          <For each={rows()}>{(row, rowIndex) =>
+            <For each={row.cells}>{(_cell, columnIndex) =>
               <button
                 type="button"
                 class="board-cell"
@@ -217,7 +215,7 @@ function StoreView() {
             {(entry) => <code>{entry}</code>}
           </For>
           <h2>Users</h2>
-          <For each={store.users()}>{(user: any) =>
+          <For each={store.users()}>{(user) =>
             <div class="user-row"><span>{user.name}</span><strong>{user.score}</strong></div>
           }</For>
         </aside>
@@ -232,7 +230,8 @@ function StoreView() {
 
 function DesignView() {
   const component = store.design.componentA;
-  const setNumber = (key: string, value: string) => component[key] = Number(value);
+  const edits = state.design.componentA;
+  const setNumber = (key: 'width' | 'height' | 'padding' | 'radius', value: string) => edits[key] = Number(value);
 
   return (
     <section class="page" data-testid="solid-design-page">
@@ -258,13 +257,13 @@ function DesignView() {
           <div class="control-heading"><strong>componentA</strong><code>store.design.componentA</code></div>
           <For each={[
             ['width', 360, 820, 10], ['height', 240, 520, 10], ['padding', 12, 64, 2], ['radius', 0, 8, 1],
-          ]}>{([key, min, max, step]) =>
-            <label><span>{key} <output>{component[key]()}px</output></span><input type="range" min={min} max={max} step={step} value={component[key]()} onInput={(event) => setNumber(String(key), event.currentTarget.value)} /></label>
+          ] as const}>{([key, min, max, step]) =>
+            <label><span>{key} <output>{component[key]()}px</output></span><input type="range" min={min} max={max} step={step} value={component[key]()} onInput={(event) => setNumber(key, event.currentTarget.value)} /></label>
           }</For>
-          <label><span>Title</span><input type="text" value={component.title()} onInput={(event) => component.title = event.currentTarget.value} /></label>
+          <label><span>Title</span><input type="text" value={component.title()} onInput={(event) => edits.title = event.currentTarget.value} /></label>
           <div class="color-controls">
-            <label><span>Accent</span><input type="color" value={component.accent()} onInput={(event) => component.accent = event.currentTarget.value} /></label>
-            <label><span>Surface</span><input type="color" value={component.surface()} onInput={(event) => component.surface = event.currentTarget.value} /></label>
+            <label><span>Accent</span><input type="color" value={component.accent()} onInput={(event) => edits.accent = event.currentTarget.value} /></label>
+            <label><span>Surface</span><input type="color" value={component.surface()} onInput={(event) => edits.surface = event.currentTarget.value} /></label>
           </div>
         </aside>
       </div>
@@ -288,7 +287,7 @@ function DashboardView() {
       </div>
       <div class="dashboard-grid">
         <section class="chart"><header><h2>Throughput history</h2><span>{dashboard.history.length} samples</span></header><div class="bars"><For each={dashboard.history()}>{(value: number) => <i style={{ height: `${value}%` }}></i>}</For></div></section>
-        <section class="services"><header><h2>Services</h2><span>realtime</span></header><div class="service-row head"><span>Service</span><span>Status</span><span>RPS</span><span>Latency</span></div><For each={dashboard.services()}>{(service: any, index) => <div class="service-row"><strong>{service.name}</strong><span class="healthy">{service.status}</span><span>{dashboard.services[index()].rps()}</span><span>{dashboard.services[index()].latency()} ms</span></div>}</For></section>
+        <section class="services"><header><h2>Services</h2><span>realtime</span></header><div class="service-row head"><span>Service</span><span>Status</span><span>RPS</span><span>Latency</span></div><For each={dashboard.services()}>{(service, index) => <div class="service-row"><strong>{service.name}</strong><span class="healthy">{service.status}</span><span>{dashboard.services[index()].rps()}</span><span>{dashboard.services[index()].latency()} ms</span></div>}</For></section>
       </div>
     </section>
   );
@@ -313,13 +312,13 @@ function App() {
       appApi.enableDevTools('app');
     }
     // One batch per tick: the metric, service and history writes flush as a single update.
-    interval = setInterval(() => dashboardApi.batch(() => {
-      dashboard.metrics.requests = dashboard.metrics.requests() + Math.floor(120 + Math.random() * 80);
-      dashboard.metrics.throughput = Math.floor(2600 + Math.random() * 500);
-      dashboard.metrics.latency = Math.floor(18 + Math.random() * 16);
-      dashboard.services[0].rps = Math.floor(1050 + Math.random() * 220);
-      dashboard.history.push(Math.floor(44 + Math.random() * 42));
-      if (dashboard.history.length > 18) dashboard.history.shift();
+    interval = setInterval(() => dashboardApi.batch((data) => {
+      data.metrics.requests += Math.floor(120 + Math.random() * 80);
+      data.metrics.throughput = Math.floor(2600 + Math.random() * 500);
+      data.metrics.latency = Math.floor(18 + Math.random() * 16);
+      data.services[0].rps = Math.floor(1050 + Math.random() * 220);
+      data.history.push(Math.floor(44 + Math.random() * 42));
+      if (data.history.length > 18) data.history.shift();
     }), 1_500);
   });
 

@@ -6,8 +6,8 @@ from `README.md`.
 ## What this package is
 
 `@adsq/solid-signal-store` — a SolidJS reactive store built on a callable nested proxy.
-Reading a path (`store.user.name()`) subscribes the caller to that exact path; assigning to
-it (`store.user.name = 'Ada'`) wakes only that path's consumers.
+Reading a path (`store.user.name()`) subscribes the caller to that exact path; write through
+`api.state.user.name = 'Ada'` or `api.batch(state => …)`. The standalone `createStore` factory skips the named registry.
 
 **The full API reference for agents lives in [`SKILL.md`](./SKILL.md)** — read it before
 writing code that uses the store. It is written in the [Agent Skills](https://agentskills.io)
@@ -17,13 +17,13 @@ Consumers of the published package can install it as a skill; see the README sec
 
 ## Repository layout
 
-- `src/core/` — `SolidStore.ts` (the class, root commit, dev lifecycle), `registry.ts` (named
+- `src/core/` — `SolidStore.ts` (the class and dev lifecycle), `store-data.ts` (in-place and copy-on-write JSON storage), `registry.ts` (named
   stores, `waitForStore`, `useSolidStore`), `store-jsnq.ts` (mutate / pipe / queries / live
   queries), `dev-service.ts` (devtools contract, bus and adapter), `rx-interop.ts`, `types.ts`.
 - `src/proxy/` — the callable nested proxy: `solid-proxy.ts` (`createSolidProxy`, node
   creation), `proxy-handler.ts` (get/set/delete traps), `node-keys.ts` (special-key and
   dispatch tables, consulted only after a child-cache miss), `draft.ts` (the `$draft`
-  plain-JSON write view), `wake-engine.ts` (signals and wake modes), `signal-trie.ts`, `types.ts`.
+  and `api.state` plain-JSON view), `write.ts` (shared write and array dispatch), `wake-engine.ts` (signals and wake modes), `signal-trie.ts`, `types.ts`.
 - `src/array/` — array method dispatch (`array-ops.ts`), the fluent chain (`array-chain.ts`)
   and the `solid-array.ts` barrel.
 - `src/internal/` — `path.ts` (the store's path names over the jsnq dot paths shared with the
@@ -69,5 +69,5 @@ All four must pass. Notes:
 `README.md`, `SKILL.md` and `examples/browser-demo/README.md` describe the public API as
 exported from `src/index.ts`, `src/jsnq.ts` and `src/devtools.ts`. Keep their code samples
 compiling: on a typed store, direct assignment (`store.user.name = 'Ada'`) is a type error,
-so samples assign through `store.$draft` (the typed plain-JSON view) or `api.setValue`
+so samples assign through `api.state` (the typed plain-JSON view) or `api.setValue`
 instead. When a public signature changes, update the docs and the API reference table in the same change.

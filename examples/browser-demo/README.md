@@ -28,18 +28,18 @@ and `dashboard` (Dashboard view).
 | View | What it shows | Where to look |
 | --- | --- | --- |
 | **Store** | A 10 x 16 board (160 cells). Left click increments `value` and `clicks` on that one cell, right click cycles its `color`. Each cell binds its own leaves (`store.board.rows[r].cells[c].value()`), so one click updates one cell's text nodes. | `StoreView`, `leftClick`, `rightClick` |
-| **Store toolbar** | **Batch** toggles `api.batch()` around the multi-write click handlers. **Wake** switches `api.wakeUp('grained' \| 'container')`. **Mutate active users** runs a JSNQ `mutate(where(...), update(...))` on `store.users`. **Add dynamic key** assigns `store.runtime.lastAction`, a key that was not in the initial state. **Reset board** replaces the whole `store.board.rows` array and zeroes the counters. | `runBoardMutation`, `setWakeMode`, `mutateActiveUsers`, `addDynamicKey`, `resetBoard` |
+| **Store toolbar** | **Batch** toggles `api.batch()` around the multi-write click handlers. **Wake** switches `api.wakeUp('grained' \| 'container')`. **Mutate active users** runs a JSNQ `mutate(where(...), update(...))` on `store.users`. **Add dynamic key** assigns `state.runtime.lastAction`, a key that was not in the initial state. **Reset board** replaces the whole `store.board.rows` array and zeroes the counters. | `runBoardMutation`, `setWakeMode`, `mutateActiveUsers`, `addDynamicKey`, `resetBoard` |
 | **Runtime events** | The `app` store's devtools stream (`onSolidDevAction`), for example `SET_VALUE: board.rows.0.cells.0.value`, printed as writes happen. | `onSolidDevAction` in `StoreView` |
-| **Design** | Sliders, a text field, and colour pickers write straight into `store.design.componentA.*`; the preview reads those leaves into CSS custom properties. Dragging one slider updates only the bindings that read that path. | `DesignView` |
+| **Design** | Sliders, a text field, and colour pickers write straight into `state.design.componentA.*`; the preview reads those leaves into CSS custom properties. Dragging one slider updates only the bindings that read that path. | `DesignView` |
 | **Dashboard** | A separately named store (`dashboard`) updated on a timer inside `api.batch()`: metric leaves, a per-service field, and a history array with `push` and `shift`. List rows bind changing fields through the index (`dashboard.services[i()].rps()`). `waitForStore` resolves the named store before the timer starts. | `DashboardView`, `App` |
 
 The `app` store is created with `preciseMutationWake: true`, so the JSNQ mutation wakes only
 the changed users' leaves plus the `users` branch. In development the demo also attaches
 the devtools adapter from the `/devtools` entry (`import.meta.env.DEV`).
 
-The demo store is typed loosely (`as any`) so that event handlers can use plain assignment
-(`cell.value = cell.value() + 1`). In a typed application, assign through `api.setValue`
-or a cast write view; see the TypeScript section of the root README.
+The demo uses inferred types throughout. JSX calls `store.board.leftClicks()` to subscribe
+to a leaf. Handlers edit `state.board.leftClicks++` through the same store's JSON view.
+The dashboard uses `dashboardApi.batch(data => { ... })` for one reactive update per tick.
 
 ## Extra Page: JSNQ Browser Benchmark
 

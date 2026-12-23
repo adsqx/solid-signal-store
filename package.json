@@ -37,12 +37,14 @@
     "AGENTS.md"
   ],
   "scripts": {
+    "bench:pipeline": "node --conditions=browser ../jsnq/bench/pipeline.mjs solid:solid=.",
+    "bench:size": "node ../jsnq/bench/sizes.mjs solid:solid=.",
     "dev": "bun run --cwd examples/browser-demo dev",
     "demo:install": "bun install --cwd examples/browser-demo",
     "build": "node scripts/clean-dist.mjs && tsc && node scripts/fix-dist-esm-extensions.mjs",
     "typecheck": "tsc --noEmit",
     "prepare": "npm run build && npm run verify:exports",
-    "test": "bun run test:types && bun run test:array-methods && bun run test:proxy-delete && bun run test:wakeup-batch && bun run test:select-observable && bun run test:devtools-stream && bun run test:wait-for-store && bun run test:lifecycle && bun run test:nested-tree-batch && bun run test:nestable-cms && bun run test:store-component-flow && bun run test:store-board-wakeup && bun run test:deep-proxy-jsnq && bun run test:livequery && bun run test:bridge-contract && bun run test:array-splice-precise && bun run test:path-parity && bun run test:regressions && bun run test:copy-on-write",
+    "test": "bun run test:types && bun run test:array-methods && bun run test:proxy-delete && bun run test:wakeup-batch && bun run test:select-observable && bun run test:devtools-stream && bun run test:wait-for-store && bun run test:lifecycle && bun run test:nested-tree-batch && bun run test:nestable-cms && bun run test:store-component-flow && bun run test:store-board-wakeup && bun run test:deep-proxy-jsnq && bun run test:livequery && bun run test:bridge-contract && bun run test:array-splice-precise && bun run test:path-parity && bun run test:regressions && bun run test:copy-on-write && bun run test:draft-contract && bun run test:state",
     "verify": "bunx tsx verify.ts",
     "demo": "bunx tsx demo.ts",
     "bench:splice-precise": "bun --conditions browser test/splice-precise-bench.ts",
@@ -51,6 +53,7 @@
     "bench:first-touch": "bun --conditions browser test/proxy-first-touch-bench.ts",
     "bench:store": "bun --conditions browser test/store-throughput-bench.ts",
     "test:types": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler --lib ES2022,DOM --skipLibCheck test/types-proxy-contract.ts",
+    "test:state": "bun test --conditions=browser ./test/state-contract.test.ts",
     "test:draft-contract": "bun --conditions browser test/draft-contract.test.ts",
     "test:array-methods": "bun --conditions browser test/array-methods-contract.test.ts",
     "test:proxy-delete": "bun --conditions browser test/proxy-delete-semantics.test.ts",
