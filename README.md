@@ -55,10 +55,12 @@ npm install 'git+https://github.com/adsqx/jsnq.git#304ed864b2b745facb0048cce5aa9
 For the published release use
 
 ```sh
-npm install solid-js @adsq/solid-signal-store @adsq/jsnq
+npm install solid-js@1 @adsq/solid-signal-store @adsq/jsnq
 # or
-bun add solid-js @adsq/solid-signal-store @adsq/jsnq
+bun add solid-js@1 @adsq/solid-signal-store @adsq/jsnq
 ```
+
+The store needs Solid 1.8 or 1.9. Solid 2 is npm's `latest` and has another reactive core, so keep the `@1`.
 
 `solid-js` and `@adsq/jsnq` are peer dependencies. The core store uses the JSNQ data engine
 for path reads and writes, so `@adsq/jsnq` must be installed even if you never run a query.
