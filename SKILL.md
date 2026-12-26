@@ -10,7 +10,7 @@ value and subscribes the caller to that exact path; assigning to it writes and w
 the consumers of that path. There are no actions, reducers, or setter functions.
 
 Install: `npm install solid-js @adsq/solid-signal-store @adsq/jsnq`. `solid-js` and
-`@adsq/jsnq` are peer dependencies (Solid `>=1.8 <2`). The package is ESM only.
+`@adsq/jsnq` are peer dependencies (Solid `>=1.8 <3`). The package is ESM only.
 
 ## The architecture rule — read this first
 
@@ -274,7 +274,7 @@ api.destroy(); // idempotent; clears caches, subscriptions, and the devtools ada
 - Under Node, SSR, or a test runner Solid resolves its server build, which does not re-run
   effects. Enable the `browser` export condition (`bun --conditions browser`, or
   `resolve.conditions`) when testing reactive behaviour.
-- Solid 2 is not supported (`solid-js >=1.8 <2`).
+- Solid 1.8, 1.9 and 2 run the same source. In Solid 2 effects and the page follow a write at the next flush; in a test call `flush()` before you look at the page. A read of the store gives the new value at once.
 
 ## Checklist when writing code against this store
 

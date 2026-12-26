@@ -60,7 +60,7 @@ npm install solid-js@1 @adsq/solid-signal-store @adsq/jsnq
 bun add solid-js@1 @adsq/solid-signal-store @adsq/jsnq
 ```
 
-The store needs Solid 1.8 or 1.9. Solid 2 is npm's `latest` and has another reactive core, so keep the `@1`.
+The store runs on Solid 1.8, 1.9 and 2 from one source: leave out the `@1` for Solid 2, npm's `latest`. In Solid 2 effects and the page follow a write at the next flush, as with any signal there; a read of the store gives the new value at once.
 
 `solid-js` and `@adsq/jsnq` are peer dependencies. The core store uses the JSNQ data engine
 for path reads and writes, so `@adsq/jsnq` must be installed even if you never run a query.
@@ -982,7 +982,7 @@ boundary.
 
 | Requirement | Supported |
 | --- | --- |
-| `solid-js` | `>=1.8.0 <2.0.0` (peer). Developed and tested against 1.9.14. Solid 2 is not supported. |
+| `solid-js` | `>=1.8.0 <3.0.0` (peer). The same tests run on 1.9 and on 2.0.6 (`npm run test:solid2`). |
 | `@adsq/jsnq` | `^0.2.1` (peer). |
 | TypeScript | Declarations are bundled. Developed with TypeScript 5.4+. |
 | Module format | ESM only (`"type": "module"`); there is no CommonJS build. |
