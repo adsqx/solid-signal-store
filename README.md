@@ -60,7 +60,7 @@ npm install solid-js@1 @adsq/solid-signal-store @adsq/jsnq
 bun add solid-js@1 @adsq/solid-signal-store @adsq/jsnq
 ```
 
-The store runs on Solid 1.8, 1.9 and 2 from one source: leave out the `@1` for Solid 2, npm's `latest`. In Solid 2 effects and the page follow a write at the next flush, as with any signal there; a read of the store gives the new value at once.
+The store runs on Solid 1.8, 1.9 and 2 from one source: leave out the `@1` for Solid 2, npm's `latest`. In Solid 2 effects and the page follow a write at the next flush, as with any signal there; a read of the store gives the new value at once. Vite 8 may print `IMPORT_IS_UNDEFINED` for `batch`: that is the store asking which Solid it runs on, and it is harmless.
 
 `solid-js` and `@adsq/jsnq` are peer dependencies. The core store uses the JSNQ data engine
 for path reads and writes, so `@adsq/jsnq` must be installed even if you never run a query.
