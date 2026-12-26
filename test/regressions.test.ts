@@ -1,6 +1,7 @@
 // Regression suite for known correctness bugs. Run: bun --conditions browser test/regressions.test.ts
-import { createEffect, createRoot } from 'solid-js';
+import { createRoot } from 'solid-js';
 import { createSolidStore } from '../src';
+import { createEffect, settle } from './support/solid';
 
 function assert(condition: unknown, message: string): void {
   if (!condition) throw new Error(`Assertion failed: ${message}`);
@@ -16,6 +17,7 @@ function watch(read: () => unknown) {
     createEffect(() => { seen.push(read()); });
     return d;
   });
+  settle();
   return { seen, dispose };
 }
 
@@ -80,7 +82,7 @@ function watch(read: () => unknown) {
 
   // primitive writes still wake exactly their leaf
   const leaf = watch(() => s.key.a());
-  s.key.a = 7;
+  s.key.a = 7; settle();
   assert(same(leaf.seen, [1, 7]), 'primitive leaf write wakes the leaf');
   leaf.dispose();
   api.destroy();
@@ -99,27 +101,28 @@ function watch(read: () => unknown) {
     s.n.$subscribe((v: number) => leaf.push(v)),
     s.user.$subscribe((v: unknown) => custom.push(v), { equals: () => true }),
   ];
+  settle();
   assert(obj.length === 1 && arr.length === 1 && leaf.length === 1, 'subscriptions emit the initial value');
 
-  s.user.name = 'Ada';
+  s.user.name = 'Ada'; settle();
   assert(obj.length === 2 && obj[1] === JSON.stringify({ name: 'Ada', address: { city: 'Oslo' } }), 'object subscription fires on a leaf edit');
-  s.user.address.city = 'Rome';
+  s.user.address.city = 'Rome'; settle();
   assert(obj.length === 3, 'object subscription fires on a deep edit');
-  s.list.push(4);
+  s.list.push(4); settle();
   assert(arr.length === 2, 'array subscription fires on push');
-  s.list[0] = 9;
+  s.list[0] = 9; settle();
   assert(arr.length === 3 && arr[2] === '[9,2,3,4]', 'array subscription fires on an element write');
-  s.list.sort((a: number, b: number) => a - b);
+  s.list.sort((a: number, b: number) => a - b); settle();
   assert(arr.length === 4, 'array subscription fires on sort');
 
-  s.n = 1;
+  s.n = 1; settle();
   assert(leaf.length === 1, 'primitive leaf subscription stays deduplicated');
-  s.n = 2;
+  s.n = 2; settle();
   assert(same(leaf, [1, 2]), 'primitive leaf subscription fires on change');
   assert(custom.length === 1, 'an explicit equals option is still honoured');
 
   subs.forEach((sub) => sub.unsubscribe());
-  s.user.name = 'Zed';
+  s.user.name = 'Zed'; settle();
   assert(obj.length === 3, 'unsubscribed object subscription stays silent');
   api.destroy();
 }
@@ -156,9 +159,10 @@ function watch(read: () => unknown) {
   const sum = watch(() => s.list.reduce((a: number, b: number) => a + b, 0));
   s.list.push(4);
   s.list.splice(0, 1, 10); // an index assignment wakes only that index in the default 'grained' mode
+  settle();
   assert(sum.seen.length >= 2, 'reduce is tracked by push');
   assert(sum.seen[sum.seen.length - 1] === 17, 'reduce sees the latest array');
-  s.list.splice(0, 1);
+  s.list.splice(0, 1); settle();
   assert(sum.seen[sum.seen.length - 1] === 7, 'reduce is tracked by splice');
   sum.dispose();
 
@@ -172,8 +176,9 @@ function watch(read: () => unknown) {
   assert(same(api.readStore('list'), [6, 5]), 'reverse after reduce');
 
   // mutating methods route through the store: fill / copyWithin
+  settle();
   const wake = watch(() => JSON.stringify(s.list()));
-  s.list.fill(0, 1);
+  s.list.fill(0, 1); settle();
   assert(same(api.readStore('list'), [6, 0]), 'fill writes the store');
   assert(wake.seen.length === 2, 'fill wakes the array');
   s.list.push(7, 8);
@@ -209,8 +214,8 @@ function watch(read: () => unknown) {
     const s = api.store as any;
     assert(s[key]() === 'root' && s.view[key]() === 'a' && s.list[0][key]() === 'item', `${key}: own key reads as data`);
     const leaf = watch(() => s.view[key]());
-    s.view[key] = 'b';
-    s.view.$draft[key] = 'c';
+    s.view[key] = 'b'; settle();
+    s.view.$draft[key] = 'c'; settle();
     assert(same(leaf.seen, ['a', 'b', 'c']), `${key}: own key is reactive`);
     leaf.dispose();
     api.destroy();

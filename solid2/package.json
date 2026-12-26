@@ -1,0 +1,6 @@
+{
+  "name": "solid-signal-store-on-solid-2",
+  "private": true,
+  "type": "module",
+  "dependencies": { "solid-js": "2.0.6" }
+}

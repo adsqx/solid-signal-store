@@ -1,5 +1,6 @@
 import { createSolidStore } from '../src';
 import { ARRAY_METHODS, ARRAY_MUTATION_METHODS, ARRAY_QUERY_METHODS } from '../src/array/solid-array';
+import { settle } from './support/solid';
 
 function assert(condition: unknown, message: string): void {
   if (!condition) throw new Error(`Assertion failed: ${message}`);
@@ -25,10 +26,10 @@ assert(JSON.stringify(api.readStore('list')) === JSON.stringify([1, 2, 3]), 'pro
 console.log('All solid array method contract tests passed.');
 
 const lengths:number[]=[];
-const sub=api.select(s=>s.list.length).subscribe(n=>lengths.push(n));
+const sub=api.select(s=>s.list.length).subscribe(n=>lengths.push(n)); settle();
 const receiver=api.store.list.sort().reverse().fill(7,1).copyWithin(1,0);
 assert(receiver===api.store.list,'chainable methods must keep the reactive proxy');
-receiver.push(10);
+receiver.push(10); settle();
 assert(lengths.join(',')==='3,4','chained push must notify subscribers');
 sub.dispose();
 api.destroy();

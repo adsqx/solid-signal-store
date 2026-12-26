@@ -3,6 +3,7 @@ import { createSolidStore } from '../src';
 import '../src/jsnq'; // registers the global jsnq bridge (required for $query/$liveQuery/$mutate)
 import where from '@adsq/jsnq/operators/where';
 import update from '@adsq/jsnq/operators/update';
+import { settle } from './support/solid';
 
 function assert(condition: unknown, message: string): void {
   if (!condition) throw new Error(`Assertion failed: ${message}`);
@@ -64,16 +65,16 @@ function testLiveQueryReactivity(): void {
     assert((q() as User[]).length === 2, 'liveQuery initial result');
 
     // Descendant change: flipping users[0].active must wake the 'users' branch for this query
-    store.users[0].active = false;
+    store.users[0].active = false; settle();
     assert((q() as User[]).length === 1, `liveQuery recomputes after users[0].active=false (got ${(q() as User[]).length})`);
     assert((q() as User[])[0].id === 3, 'liveQuery result correct after descendant change');
 
     // push (precise tail wake) must also refresh the query
-    store.users.push({ id: 4, active: true, name: 'Dee' });
+    store.users.push({ id: 4, active: true, name: 'Dee' }); settle();
     assert((q() as User[]).map((u) => u.id).join(',') === '3,4', `liveQuery recomputes after push (got ${(q() as User[]).map((u) => u.id).join(',')})`);
 
     // Whole-branch replace
-    store.users = [{ id: 9, active: true, name: 'Zed' }];
+    store.users = [{ id: 9, active: true, name: 'Zed' }]; settle();
     assert((q() as User[]).length === 1 && (q() as User[])[0].id === 9, 'liveQuery recomputes after branch replace');
 
     const one = store.users.$liveQueryOne(where('id', '===', 9));
@@ -190,16 +191,16 @@ console.log('All solid liveQuery / $query / $subscribe / $-alias tests passed.')
 const shared=createSolidStore(seed(),'live_query_owner');
 const owner=createRoot(dispose=>({dispose,query:shared.store.users.$liveQuery(where('active','===',true))}));
 const counts:number[]=[];
-const a=owner.query.subscribe(rows=>counts.push(rows.length));
-const b=owner.query.subscribe(rows=>counts.push(rows.length));
+const a=owner.query.subscribe(rows=>counts.push(rows.length)); settle();
+const b=owner.query.subscribe(rows=>counts.push(rows.length)); settle();
 owner.dispose();
-shared.draft.users[1].active=true;
+shared.draft.users[1].active=true; settle();
 a.dispose();a.dispose();
-shared.draft.users[0].active=false;
+shared.draft.users[0].active=false; settle();
 b.dispose();
-shared.draft.users[2].active=false;
+shared.draft.users[2].active=false; settle();
 assert(counts.join(',')==='2,2,3,3,2','unmount, overlapping subscriptions and idempotent cleanup');
-const later=owner.query.subscribe(rows=>counts.push(rows.length));
+const later=owner.query.subscribe(rows=>counts.push(rows.length)); settle();
 assert(counts.at(-1)===1,'a new subscriber recomputes from current state');
 later.dispose();
 shared.destroy();

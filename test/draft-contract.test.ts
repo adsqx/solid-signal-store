@@ -3,9 +3,10 @@
  * Writes route through the store (precise wakes), reads are untracked peeks, proxies always show the
  * current value. Run: bun --conditions browser test/draft-contract.test.ts
  */
-import { createEffect, createMemo, createRoot } from 'solid-js';
+import { createMemo, createRoot } from 'solid-js';
 import { createSolidStore, type Draft } from '../src';
 import { createSolidDevtools } from '../src/devtools';
+import { createEffect } from './support/solid';
 
 function assert(condition: unknown, message: string): void {
   if (!condition) throw new Error(`Assertion failed: ${message}`);

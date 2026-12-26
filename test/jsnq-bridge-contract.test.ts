@@ -17,7 +17,7 @@
  *
  * Run: bun --conditions browser test/jsnq-bridge-contract.test.ts
  */
-import { createRoot, createEffect } from 'solid-js';
+import { createRoot } from 'solid-js';
 import { applyPipelineMutation } from '../src/jsnq/solid-pipeline-bridge';
 import { createSolidStore } from '../src';
 import '../src/jsnq'; // global bridge registration for $mutate / $liveQuery
@@ -33,6 +33,7 @@ import moveTo from '@adsq/jsnq/operators/moveTo';
 import copyTo from '@adsq/jsnq/operators/copyTo';
 import moveToMatches from '@adsq/jsnq/operators/moveToMatches';
 import copyToAll from '@adsq/jsnq/operators/copyToAll';
+import { createEffect, settle } from './support/solid';
 
 function assert(condition: unknown, message: string): void {
   if (!condition) throw new Error(`Assertion failed: ${message}`);
@@ -256,7 +257,7 @@ function testLiveQueryAfterMutate(): void {
     const q = store.users.$liveQuery(where('active', '===', true));
     assert((q() as User[]).length === 2, 'liveQuery initial count');
 
-    store.users.$mutate(where('id', '===', 1), update('active', false));
+    store.users.$mutate(where('id', '===', 1), update('active', false)); settle();
     assert((q() as User[]).length === 1, `liveQuery recomputes after $mutate (got ${(q() as User[]).length})`);
     assert((q() as User[])[0].id === 3, 'liveQuery result correct after $mutate');
 

@@ -20,8 +20,9 @@
  *
  * Run: bun --conditions browser test/array-splice-precise-wake.test.ts
  */
-import { createRoot, createEffect } from 'solid-js';
+import { createRoot } from 'solid-js';
 import { createSolidStore } from '../src';
+import { createEffect, settle } from './support/solid';
 
 function assert(condition: unknown, message: string): void {
   if (!condition) throw new Error(`Assertion failed: ${message}`);
@@ -231,8 +232,8 @@ for (const start of [1.7, -1.7, NaN, 0.9]) {
   const values = [0,1,2,3];
   const api = createSolidStore({ values }, 'splice_fraction', {preciseMutationWake:true});
   const seen: number[][] = [];
-  const sub = api.select(s => values.map((_,i) => s.values[i]())).subscribe(row => seen.push(row));
-  api.store.values.splice(start,1,7);
+  const sub = api.select(s => values.map((_,i) => s.values[i]())).subscribe(row => seen.push(row)); settle();
+  api.store.values.splice(start,1,7); settle();
   const expected = values.slice();
   expected.splice(start,1,7);
   assert(JSON.stringify(seen.at(-1)) === JSON.stringify(expected), 'splice wake must match native start '+start);

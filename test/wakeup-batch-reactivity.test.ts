@@ -1,5 +1,6 @@
 import { createMemo, createRoot } from 'solid-js';
 import { createSolidStore } from '../src';
+import { settle } from './support/solid';
 
 function assert(condition: unknown, message: string): void {
   if (!condition) throw new Error(`Assertion failed: ${message}`);
@@ -38,7 +39,7 @@ function runWakeScenario(mode: 'grained' | 'container') {
     const initialLeafRuns = leafRuns;
     const initialParentRuns = parentRuns;
 
-    store.menu.fields[0].label = `${mode}-updated`;
+    store.menu.fields[0].label = `${mode}-updated`; settle();
 
     assert(leaf() === `${mode}-updated`, `${mode}: leaf memo should update`);
     parent();
@@ -81,6 +82,7 @@ function runBatchScenario() {
       store.menu.fields[0].label = 'Dash';
       store.menu.fields[1].label = 'Set';
     });
+    settle();
 
     assert(first() === 'Dash', 'batch: first value');
     assert(second() === 'Set', 'batch: second value');
@@ -118,7 +120,7 @@ function runTargetedWakeScenario(mode: 'grained' | 'leaf') {
     const initialParentRuns = parentRuns;
 
     store.menu.fields[0].label = `${mode}-targeted`;
-    api.wakeUp('menu.fields.0.label', mode);
+    api.wakeUp('menu.fields.0.label', mode); settle();
 
     assert(leaf() === `${mode}-targeted`, `${mode}: targeted leaf memo should update`);
     parent();
@@ -154,13 +156,13 @@ function runBranchMutationScenario() {
     assert(heldLabelMemo() === 'Dashboard', 'branch: initial held child label');
     const beforeReplaceRuns = heldLabelRuns;
 
-    store.menu.fields[0] = { id: 'dashboard-next', label: 'Dashboard Next', fields: [] };
+    store.menu.fields[0] = { id: 'dashboard-next', label: 'Dashboard Next', fields: [] }; settle();
     assert(heldField.label() === 'Dashboard Next', 'branch: held parent proxy follows replaced object');
     assert(heldLabelMemo() === 'Dashboard Next', 'branch: held child proxy wakes after object replacement');
     assert(heldLabelRuns - beforeReplaceRuns === 1, `branch: replacement should wake held child once, got ${heldLabelRuns - beforeReplaceRuns}`);
 
     const beforeDeleteRuns = heldLabelRuns;
-    delete store.menu.fields[0];
+    delete store.menu.fields[0]; settle();
     assert(heldLabelMemo() === 'Settings', 'branch: held child proxy follows spliced array item after delete');
     assert(heldLabelRuns - beforeDeleteRuns === 1, `branch: delete should wake held child once, got ${heldLabelRuns - beforeDeleteRuns}`);
 
@@ -187,6 +189,7 @@ function runWholeBranchReplacementScenario() {
       { id: 'dashboard-reset', label: 'Dashboard Reset', fields: [] },
       { id: 'settings-reset', label: 'Settings Reset', fields: [] },
     ];
+    settle();
 
     assert(label() === 'Dashboard Reset', 'whole branch: observed descendant follows array replacement');
     assert(runs - before === 1, `whole branch: descendant should recompute once, got ${runs - before}`);

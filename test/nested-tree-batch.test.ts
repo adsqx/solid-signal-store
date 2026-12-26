@@ -1,8 +1,9 @@
-import { createEffect, createRoot } from 'solid-js';
+import { createRoot } from 'solid-js';
 import { createSolidStore } from '../src';
 import '../src/jsnq';
 import where from '@adsq/jsnq/operators/where';
 import moveTo from '@adsq/jsnq/operators/moveTo';
+import { createEffect } from './support/solid';
 
 interface MenuNode {
   id: string;

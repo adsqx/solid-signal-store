@@ -1,4 +1,4 @@
-import { createEffect, createRoot, untrack } from 'solid-js';
+import { createDetachedRoot, watch } from '../internal/solid';
 import type { StoreSubscription } from './types';
 
 const INITIAL = Symbol('initial');
@@ -35,16 +35,9 @@ export function createProjectionObservable<T>(
         cb(value);
       };
 
-      const dispose = createRoot((dispose) => {
-        createEffect(() => {
-          try {
-            const value = accessor();
-            // Selector dependencies belong to the projection, not its observers.
-            untrack(() => emit(value));
-          } catch (error) {
-            untrack(() => reportError(error));
-          }
-        });
+      const dispose = createDetachedRoot((dispose) => {
+        // Selector dependencies belong to the projection, not its observers.
+        watch(accessor, emit, reportError);
         return dispose;
       });
 

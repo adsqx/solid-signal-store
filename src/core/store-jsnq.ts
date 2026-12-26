@@ -1,8 +1,9 @@
 // store-jsnq.ts — JSNQ-backed store operations (mutate / pipe / $query / live query) and the multi-path
 // commits they end in (root replace, precise leaf wake), written as functions over a small host
 // interface so the SolidStore class only wires them up.
-import { batch, createMemo, createRoot, getOwner, onCleanup, type Accessor } from 'solid-js';
+import { createMemo, getOwner, onCleanup, type Accessor } from 'solid-js';
 import { createJsonPathPlan, type JsonMutationResult } from '@adsq/jsnq/data-engine';
+import { batch, createDetachedRoot } from '../internal/solid';
 import { deleteResult, isBranch, setResult, touchResult } from '../internal/util';
 import type { SolidBridgeHost, SolidJsnqBridge } from '../jsnq/solid-pipeline-bridge';
 import type { StoreDevToolsAction } from './dev-service';
@@ -151,7 +152,7 @@ export function createLiveQuery<R>(host: JsnqHost, p: string, ops: readonly unkn
     if (!refs) {
       host.reactivity?.addBranchSub(p);
       try {
-        memo = createRoot(dispose => {
+        memo = createDetachedRoot(dispose => {
           disposeMemo = dispose;
           return createMemo(compute);
         });

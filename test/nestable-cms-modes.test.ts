@@ -1,9 +1,10 @@
-import { createEffect, createRoot } from 'solid-js';
+import { createRoot } from 'solid-js';
 import { createSolidStore } from '../src';
 import '../src/jsnq';
 import where from '@adsq/jsnq/operators/where';
 import update from '@adsq/jsnq/operators/update';
 import moveToMatches from '@adsq/jsnq/operators/moveToMatches';
+import { createEffect } from './support/solid';
 
 type NestableMode = '@adsq/jsnq' | 'direct' | 'native';
 type NestableMovePosition = 'before' | 'after' | 'child';

@@ -4,12 +4,13 @@
  * narrow StoreMutator contract. jsnq operations live in store-jsnq.ts, array dispatch in
  * array/array-ops.ts, the named registry in registry.ts and the dev bus in dev-service.ts.
  */
-import { batch, createMemo, type Accessor } from 'solid-js';
+import { createMemo, type Accessor } from 'solid-js';
 import { createJsonPathPlan, type JsonMutationResult } from '@adsq/jsnq/data-engine';
 import { createSolidProxy } from '../proxy/solid-proxy';
 import { WAKE_MODE_BRANCH, isWakeMode, type SolidProxyOptions, type SolidWakeMode, type StoreMutator } from '../proxy/types';
 import { arrayOp, isMutationMethod, queryArray, type ArrayOpHost } from '../array/array-ops';
 import { createArrayChain } from '../array/array-chain';
+import { batch } from '../internal/solid';
 import { ownValue } from '../internal/util';
 import {
   EMPTY_DEV_STREAM,

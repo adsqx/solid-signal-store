@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
-import { createEffect, createRoot } from 'solid-js';
+import { createRoot } from 'solid-js';
 import { createSolidStore, createStore, useSolidStore } from '../src';
 import { createSolidDevtools } from '../src/devtools';
 import { solidJsnqBridge } from '../src/jsnq';
+import { createEffect, settle } from './support/solid';
 
 test('plain writes and navigation leave the callable signal graph cold', async () => {
   const devtools = createSolidDevtools();
@@ -66,15 +67,15 @@ for (const mutationMode of ['in-place', 'copy-on-write'] as const) {
     const values: string[] = [];
     const select = api.select(s => `${s.profile.a()},${s.profile.b()}`).subscribe(v => values.push(v));
     const branches: string[] = [];
-    const sub = store.profile.$subscribe(p => branches.push(`${p.a},${p.b}`));
+    const sub = store.profile.$subscribe(p => branches.push(`${p.a},${p.b}`)); settle();
     const count = api.batch(data => {
       expect(data).toBe(state);
       data.profile.a++;
       return api.batch(inner => ++inner.profile.b);
-    });
+    }); settle();
     expect(count).toBe(3);
-    api.setValue('profile', { a: 4, b: 5 });
-    state.log.push(2);
+    api.setValue('profile', { a: 4, b: 5 }); settle();
+    state.log.push(2); settle();
     expect(runs).toBe(1);
     expect(values).toEqual(['1,2', '2,3', '4,5']);
     expect(branches).toEqual(values);
@@ -90,12 +91,12 @@ for (const mutationMode of ['in-place', 'copy-on-write'] as const) {
     const original = store.rows();
     const seen: unknown[] = [];
     const sub = api.select(s => [s.rows.length, s.rows[0].n(), s.rows[1].n(), s.rows[2].n()])
-      .subscribe(values => seen.push(values));
-    delete state.rows[0];
-    api.setValue('rows[1].n', 7);
-    state.rows.length = 1;
-    state.rows[1] = { n: 8 };
-    api.deleteValue('rows[0]');
+      .subscribe(values => seen.push(values)); settle();
+    delete state.rows[0]; settle();
+    api.setValue('rows[1].n', 7); settle();
+    state.rows.length = 1; settle();
+    state.rows[1] = { n: 8 }; settle();
+    api.deleteValue('rows[0]'); settle();
     expect(seen).toEqual([
       [3, 0, 1, 2], [2, 1, 2, undefined], [2, 1, 7, undefined], [1, 1, undefined, undefined],
       [2, 1, 8, undefined], [1, 8, undefined, undefined],

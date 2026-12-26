@@ -1,5 +1,6 @@
 import { createRoot } from 'solid-js';
 import { createSolidStore } from '../src';
+import { settle } from './support/solid';
 
 function assert(condition: unknown, message: string): void {
   if (!condition) throw new Error(`Assertion failed: ${message}`);
@@ -23,6 +24,7 @@ const scenario = createRoot((dispose) => {
   const subscription = observable.subscribe((value) => values.push(value));
   return { api, store, values, observable, subscription, dispose };
 });
+settle();
 
 assert(scenario.values.length === 1, `select: expected immediate value, got ${scenario.values.length}`);
 assert(scenario.values[0] === 'Ada#0', `select: initial value ${scenario.values[0]}`);
@@ -84,7 +86,7 @@ console.log('All solid select observable reactivity tests passed.');
 const shared = createSolidStore({value: 1}, 'shared_projection_owner');
 const original = createRoot(dispose => ({dispose, projection: shared.select(s => s.value())}));
 const independentValues: number[] = [];
-const independent = original.projection.subscribe(value => independentValues.push(value));
+const independent = original.projection.subscribe(value => independentValues.push(value)); settle();
 original.dispose();
 shared.draft.value = 2;
 await flush();
@@ -109,10 +111,11 @@ const watch=tracked.select(s=>{
   tracked.store.other();
   observed.push(x);
 });
-tracked.draft.other=1;
+settle();
+tracked.draft.other=1; settle();
 assert(evaluations===1,'subscriber reads must not expand projection dependencies');
-tracked.draft.x=2;
-tracked.draft.x=3;
+tracked.draft.x=2; settle();
+tracked.draft.x=3; settle();
 assert(selectorErrors.length===1 && observed.join(',')==='1,3','report a projection error and recover on the next value');
 watch.dispose();
 tracked.destroy();

@@ -5,6 +5,7 @@ import where from '@adsq/jsnq/operators/where';
 import update from '@adsq/jsnq/operators/update';
 import insert from '@adsq/jsnq/operators/insert';
 import moveToMatches from '@adsq/jsnq/operators/moveToMatches';
+import { settle } from './support/solid';
 
 type WakeMode = 'grained' | 'container';
 
@@ -172,6 +173,7 @@ async function runScenario(batch: boolean, wakeMode: WakeMode) {
         moveToMatches('id', '===', 'processing', 'inside', 'items')
       );
     });
+    settle();
 
     const result = audit(store, api);
     assert(result.key === 'solid-key-flow', `${batch}/${wakeMode}: direct key`);

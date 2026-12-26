@@ -6,16 +6,22 @@ import { normalizePath } from '../internal/path';
 import { GenerationalCache, getJsonAffectedPaths } from '@adsq/jsnq/data-engine';
 import type { StoreMutation } from '../core/store-data';
 import { peek } from './write';
+import { SOLID_2 } from '../internal/solid';
 import { isBranch } from '../internal/util';
 import type { SolidProxyMetrics, SolidStoreReactivity } from '../core/types';
 import { SignalTrie } from './signal-trie';
 import { WAKE_MODE_BRANCH, type SolidWakeMode, type StoreMutator } from './types';
 
-type SignalPair = [Accessor<unknown>, Setter<unknown>];
+// The read of a path, its write, and the value its readers were last woken with.
+type SignalPair = [read: Accessor<unknown>, write: Setter<unknown>, held: Accessor<unknown>];
 
 // Branch values are always considered changed: the same object may have been mutated in place.
 const signalEquals = (prev: unknown, next: unknown): boolean =>
   !isBranch(prev) && !isBranch(next) && Object.is(prev, next);
+
+// Solid 2 refuses writes from components and memos unless a signal asks for them. These carry the store's data, and a path
+// nobody reads has no signal at all, so the refusal would depend on who is looking.
+const SOLID_2_WRITES = { ownedWrite: true };
 
 /** Every path a result touched, each once. */
 function touchedPaths(result: JsonMutationResult, into: Set<string>): Set<string> {
@@ -48,8 +54,11 @@ export class WakeEngine implements SolidStoreReactivity {
     let pair = this.signals.get(path);
     if (!pair) {
       const snapshots = this.mutator.ownsSnapshots;
-      const [read, write] = createSignal(peek(this.mutator, path), { equals: snapshots ? Object.is : signalEquals });
-      pair = snapshots ? [() => { const value = read(); this.mutator.observe?.(value); return value; }, write] : [read, write];
+      const [read, write] = createSignal(peek(this.mutator, path), { equals: snapshots ? Object.is : signalEquals, ...SOLID_2_WRITES });
+      // In Solid 2 a signal answers with the old value until the flush. It still tells whom to wake; the data tells what it is.
+      const current = SOLID_2 ? () => { read(); return peek(this.mutator, path); } : read;
+      const own = snapshots ? () => { const value = current(); this.mutator.observe?.(value); return value; } : current;
+      pair = [own, write, SOLID_2 ? read : own];
       this.signals.set(path, pair);
       this.index.add(path);
     }
@@ -153,7 +162,7 @@ export class WakeEngine implements SolidStoreReactivity {
           // parents keep their reference and should stay asleep in grained mode.
           for (const parent of result.parents) {
             const signal = this.signals.get(parent);
-            if (signal && untrack(signal[0]) !== peek(this.mutator, parent)) {
+            if (signal && untrack(signal[2]) !== peek(this.mutator, parent)) {
               paths.add(parent);
               branches.push(parent);
             }

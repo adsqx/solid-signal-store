@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
-import { createEffect, createRoot } from 'solid-js';
+import { createRoot } from 'solid-js';
 import { createSolidStore } from '../src';
 import { solidJsnqBridge } from '../src/jsnq';
 import { update, where } from '@adsq/jsnq';
+import { createEffect, settle } from './support/solid';
 
 const snapshot = { mutationMode: 'copy-on-write' as const };
 
@@ -41,7 +42,8 @@ test('COW refreshes observers of changed containers and ignores untouched siblin
   createEffect(() => { values[2]!.push(s.b().n); });
   return dispose;
  });
- s.$draft.a.n = 1;
+ settle();
+ s.$draft.a.n = 1; settle();
  expect(values).toEqual([[0, 1], [0, 1], [9]]);
  dispose();
  store.destroy();
